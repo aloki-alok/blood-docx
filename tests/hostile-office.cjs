@@ -2,7 +2,7 @@ const path = require("path"), fs = require("fs"), { tmpdir } = require("os"), { 
 const [, , mammothDir, listFile, mutationsText] = process.argv;
 const ours = require("../npm");
 const JSZip = require(require.resolve("jszip", { paths: [path.resolve(mammothDir)] }));
-const { xlsx, pptx, row, inline, number, paragraph, shape, frame, table } = require("../npm/test/office.js");
+const { xlsx, pptx, row, inline, number, paragraph, shape, frame, table, P } = require("../npm/test/office.js");
 
 const sheet = (rows, options) => xlsx([{ name: "S", rows }], options);
 const wrap = (open, close, n, inner) => open.repeat(n) + inner + close.repeat(n);
@@ -32,6 +32,7 @@ const CASES = {
   "200,000 chart points under a long format": () => withChart(frame(chartFrame), chartPart(`<c:ser><c:val><c:numRef><c:numCache><c:formatCode>"${"w".repeat(250)}"0</c:formatCode>${many(2e5, point).repeat(8)}</c:numCache></c:numRef></c:val></c:ser>`)),
   "8,000,000 one letter cells": () => sheet(many(8e4, () => row('<c><v>1</v></c>'.repeat(100)))),
   "4,000,000 chart points with no text": () => withChart(frame(chartFrame), chartPart(`<c:ser><c:val><c:numLit>${'<c:pt idx="1"/>'.repeat(4e6)}</c:numLit></c:val></c:ser>`)),
+  "5,000 slides that share a chart and notes": () => pptx(Array.from({ length: 5000 }, () => ({ shapes: frame(chartFrame), links: [["c", "chart", "../charts/chart1.xml"], ["n", "notesSlide", "../notesSlides/n.xml"]] })), { parts: { "ppt/charts/chart1.xml": chartPart(`<c:ser><c:val><c:numLit>${many(2e4, point)}</c:numLit></c:val></c:ser>`), "ppt/notesSlides/n.xml": `<p:notes ${P}><p:cSld><p:spTree>${shape(paragraph("n".repeat(1e5)), "body")}</p:spTree></p:cSld></p:notes>` } }),
   "odd number formats": () => sheet(row(...Array.from({ length: 12 }, (_, i) => number("-123456.789e3", i + 1))), { styles: [0, ...Array.from({ length: 12 }, (_, i) => 200 + i)], formats: ['"', "\\", "[", "[$", "_", "*", "0.".repeat(120), "#".repeat(250) + "E+" + "0", ",".repeat(250), "0" + "%".repeat(200), "E+0", "é€_é*€[$₹-1]0"].map((code, i) => [200 + i, code]) }),
   "100,000 nested elements in a sheet": () => sheet(wrap("<a>", "</a>", 1e5, "")),
   "100,000 nested elements in a cell": () => sheet(row(`<c t="inlineStr"><is>${wrap("<r>", "</r>", 1e5, "<t>x</t>")}</is></c>`)),

@@ -1,6 +1,6 @@
 namespace blood_docx
 
-struct Deck { package: Package, seen: Set<str>, charts: Vec<Chart>, held: u64 }
+struct Deck { package: Package, pages: Set<str>, seen: Set<str>, charts: Vec<Chart>, held: u64 }
 
 struct Line { spans: Vec<Span>, level: u64, explicit: bool, ordered: bool, plain: bool }
 
@@ -257,7 +257,7 @@ fn write_block(mut w: Writer, charts: Vec<Chart>, block: Block) {
 }
 
 fn write_notes_of(mut deck: Deck, path: str, mut w: Writer) fails { zip.Error, xml.Error, NotWord } {
-    if path.is_empty() || !deck.seen.insert(path.clone()) { return }
+    if path.is_empty() { return }
     let rel = related(mut deck.package, path)?
     let blocks = read_blocks(mut deck, path, rel, deck.package.take(path)?)?
     let headed = false
@@ -284,6 +284,8 @@ fn is_title(block: Block) -> bool {
 
 fn write_slide(mut deck: Deck, path: str, mut w: Writer) fails { zip.Error, xml.Error, NotWord } {
     let rel = related(mut deck.package, path)?
+    deck.seen = Set.new()
+    deck.charts = []
     let blocks = read_blocks(mut deck, path, rel, deck.package.take(path)?)?
     for block in blocks { if is_title(block) && !w.overflow { write_block(mut w, deck.charts, block) } }
     for block in blocks {
@@ -315,11 +317,11 @@ fn read_order(raw: [u8]) -> Vec<str> fails { xml.Error } {
 pub fn write_slides(move package: Package, main: str, mut w: Writer) fails { zip.Error, xml.Error, NotWord } {
     let rel = related(mut package, main)?
     let order = read_order(package.take(main)?)?
-    let deck = Deck { package: move package, seen: Set.new(), charts: [], held: 0 }
+    let deck = Deck { package: move package, pages: Set.new(), seen: Set.new(), charts: [], held: 0 }
     for i in 0..order.len() {
         if w.overflow { break }
         let path = target_of(rel, main, order[i])
         w.slide(i + 1)
-        if !path.is_empty() && deck.seen.insert(path.clone()) { write_slide(mut deck, path, mut w)? }
+        if !path.is_empty() && deck.pages.insert(path.clone()) { write_slide(mut deck, path, mut w)? }
     }
 }

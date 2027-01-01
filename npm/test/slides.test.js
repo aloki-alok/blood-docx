@@ -81,3 +81,19 @@ test("an alternate shape is read once", async () => {
   const both = `<mc:AlternateContent><mc:Choice Requires="x">${shape(paragraph("new"))}</mc:Choice><mc:Fallback>${shape(paragraph("old"))}</mc:Fallback></mc:AlternateContent>`;
   assert.equal(await markdown(pptx([both])), "<!-- Slide number: 1 -->\nnew");
 });
+
+test("a chart, a diagram and notes used by two slides are read on both", async () => {
+  const data = `<dgm:dataModel xmlns:dgm="urn:d" xmlns:a="urn:a"><dgm:ptLst><dgm:pt><dgm:t><a:p><a:r><a:t>plan</a:t></a:r></a:p></dgm:t></dgm:pt></dgm:ptLst></dgm:dataModel>`;
+  const both = {
+    shapes: frame('<c:chart xmlns:c="urn:c" r:id="c"/>') + frame('<dgm:relIds xmlns:dgm="urn:d" r:dm="d"/>') + frame('<c:chart xmlns:c="urn:c" r:id="c"/>'),
+    links: [["c", "chart", "../charts/chart1.xml"], ["d", "diagramData", "../diagrams/data1.xml"], ["n", "notesSlide", "../notesSlides/shared.xml"]],
+  };
+  const notes = `<p:notes ${P}><p:cSld><p:spTree>${shape(paragraph("say hello"), "body")}</p:spTree></p:cSld></p:notes>`;
+  const file = pptx([both, both], { parts: { "ppt/charts/chart1.xml": chart, "ppt/diagrams/data1.xml": data, "ppt/notesSlides/shared.xml": notes } });
+  const slide = (await markdown(file)).split(/<!-- Slide number: \d -->\n/).slice(1).map((s) => s.trim());
+  assert.equal(slide.length, 2);
+  assert.equal(slide[1], slide[0]);
+  assert.equal(slide[0].match(/### Chart: Sales/g).length, 1);
+  assert.match(slide[0], /\* plan/);
+  assert.match(slide[0], /say hello/);
+});
