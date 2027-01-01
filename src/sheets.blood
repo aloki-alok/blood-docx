@@ -2,8 +2,8 @@ namespace blood_docx
 
 const LAST_ROW: u64 = 1_048_576
 const LAST_COLUMN: u64 = 16_384
-const FREE_CELLS: u64 = 10_000
-const CELLS_PER_VALUE: u64 = 8
+const FREE_CELLS: u64 = 100_000
+const CELLS_PER_VALUE: u64 = 64
 
 enum Value { Shared { index: u64 }, Own { text: str } }
 
@@ -213,7 +213,7 @@ fn read_cells(book: Book, mut r: Reader) -> Vec<Filled> fails { xml.Error } {
 
 fn small_row(given: Option<str>, fallback: u64) -> u64 {
     let .Some(text) = given else { return fallback }
-    std.num.parse_u64(text) ?? fallback
+    std.num.min(std.num.parse_u64(text) ?? fallback, LAST_ROW + 1)
 }
 
 fn position(cell: Filled) -> u64 { cell.row * (LAST_COLUMN + 1) + cell.column }

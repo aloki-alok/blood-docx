@@ -22,6 +22,6 @@ blood-docx turns Word, Excel and PowerPoint files into Markdown, HTML and plain 
 3. Build a Python wheel with `tools/wheel.sh`, install it, then run `python -m pytest python/tests`.
 
 - The HTML must match mammoth for JavaScript. The Markdown follows markitdown's layout, and never drops text to match it.
-- Every loop over a document must stay linear. `tests/hostile.cjs` holds the files that try to break this.
+- Every loop over a document must stay linear. `tests/hostile.cjs` and `tests/hostile-office.cjs` hold the files that try to break this.
 - If one part of a release fails, re-run only the failed jobs, so every registry gets the files from the same build. A full re-run stops when the version is already published.
 - Write no comments in code. Put the reason in a name, a test or the commit message.

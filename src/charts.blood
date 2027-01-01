@@ -2,6 +2,11 @@ namespace blood_docx
 
 const FREE_POINTS: u64 = 10_000
 const CELLS_PER_POINT: u64 = 8
+const LONGEST_LABEL: u64 = 4_096
+
+fn label(move text: str) -> str {
+    if text.len() <= LONGEST_LABEL { move text } else { text[0..text.floor_char_boundary(LONGEST_LABEL)].clone() }
+}
 
 struct Point { index: u64, value: str }
 
@@ -26,7 +31,7 @@ fn read_points(mut r: Reader, mut out: Vec<Point>) fails { xml.Error } {
             if numeric {
                 if read_decimal(text) is .Some(d) { text = format.show(d, false) }
             }
-            out.push(Point { index, value: move text })
+            out.push(Point { index, value: label(move text) })
         } else {
             if r.is(e, "numRef") || r.is(e, "numLit") { numeric = true }
             if r.is(e, "lvl") && out.len() > 0 {
@@ -59,7 +64,7 @@ fn read_series(mut r: Reader) -> Series fails { xml.Error } {
     let s = Series { name: "", categories: [], values: [] }
     while r.child()? is .Some(e) {
         if r.is(e, "tx") {
-            s.name = read_label(mut r)?
+            s.name = label(read_label(mut r)?)
         } else if r.is(e, "cat") || r.is(e, "xVal") {
             read_points(mut r, mut s.categories)?
         } else if r.is(e, "val") || r.is(e, "yVal") {

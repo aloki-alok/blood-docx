@@ -34,7 +34,7 @@ fn read_run(mut r: Reader, rel: Relations, mut line: Line) fails { xml.Error } {
             r.text_into(mut text)?
         } else if r.is(e, "rPr") {
             while r.child()? is .Some(p) {
-                if r.is(p, "hlinkClick") { href = rel.targets.get_cloned(r.link(p, "id") ?? "") ?? "" }
+                if r.is(p, "hlinkClick") { href = short_target(rel, r.link(p, "id") ?? "") }
                 r.skip()?
             }
         } else {

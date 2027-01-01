@@ -130,3 +130,8 @@ test("the type comes from the content, not from the main part's name", async () 
   const strict = xlsx([{ name: "S", rows: row(inline("x")) }]);
   assert.equal((await convertToMarkdown({ arrayBuffer: strict.buffer.slice(strict.byteOffset, strict.byteOffset + strict.length) })).value, "## S\n| x |\n| --- |");
 });
+
+test("a row number past the last row of a sheet is dropped, not counted on from", async () => {
+  const file = one('<row r="18446744073709551615"><c><v>1</v></c></row><row><c><v>2</v></c></row><row r="1"><c><v>3</v></c></row>');
+  assert.equal(await markdown(file), "## S\n| 3 |\n| --- |");
+});

@@ -6,6 +6,7 @@ pub enum Kind { Sheets, Slides }
 pub struct Found { pub kind: Kind, pub main: str }
 
 const MOST_UNPACKED: u64 = 1_073_741_824
+pub const LONGEST_TARGET: u64 = 4_096
 
 pub struct Package { archive: zip.Archive, priv spent: u64 }
 
@@ -62,8 +63,14 @@ pub fn related(mut package: Package, path: str) -> Relations fails { zip.Error, 
     read_relations(package.take(relations_path(path))?)?
 }
 
+pub fn short_target(rel: Relations, id: str) -> str {
+    let .Some(target) = rel.targets.get_view(id) else { return "" }
+    if target.len() > LONGEST_TARGET { "" } else { target.to_owned() }
+}
+
 pub fn target_of(rel: Relations, path: str, id: str) -> str {
-    let .Some(target) = rel.targets.get_cloned(id) else { return "" }
+    let target = short_target(rel, id)
+    if target.is_empty() { return "" }
     let (dir, _) = split_path(path)
     resolve_target(dir, target)
 }

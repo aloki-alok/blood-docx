@@ -70,7 +70,7 @@ priv fn push_html(mut out: std.bytes.Bytes, text: str) {
 
 priv fn Writer.inline(mut w: Writer, spans: Vec<Span>, line_break: str) {
     for span in spans {
-        if !w.room(span.text.len()) { return }
+        if !w.room(span.text.len() + span.href.len()) { return }
         let url = if span.href.is_empty() { "" } else { markdown_url(span.href) ?? "" }
         match w.format {
             .Markdown => {
