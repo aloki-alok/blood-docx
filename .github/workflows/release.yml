@@ -81,7 +81,7 @@ jobs:
           path: packed
       - name: Publish, unless this exact file is already on npm
         run: |
-          file=$(ls packed/*.tgz)
+          file=$(ls ./packed/*.tgz)
           ours="sha512-$(openssl dgst -sha512 -binary "$file" | base64 -w0)"
           theirs=$(npm view "blood-docx@${GITHUB_REF_NAME#v}" dist.integrity 2>/dev/null || true)
           [ "$ours" = "$theirs" ] || npm publish "$file" --provenance --access public
