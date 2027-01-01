@@ -41,7 +41,7 @@
     "files-browser.js",
     "wasm-inline.js",
     "LICENSE",
-    "licenses"
+    "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {
     "node": ">=20"

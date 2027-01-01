@@ -11,5 +11,4 @@ wait $native
 wait $wasm
 node -e 'const fs=require("fs");fs.writeFileSync("npm/wasm-inline.js","module.exports="+JSON.stringify(fs.readFileSync("out/blood-docx.wasm").toString("base64"))+";\n")'
 cp LICENSE npm/LICENSE
-rm -rf npm/licenses
-cp -R licenses npm/licenses
+cp THIRD_PARTY_NOTICES.md npm/THIRD_PARTY_NOTICES.md
