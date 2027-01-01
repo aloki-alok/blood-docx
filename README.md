@@ -123,7 +123,7 @@ Across all 1,789 files that both packages read, the median is 14x, the worst is 
 
 **In the browser it's a bigger download:** 281 KB gzipped, against 100 KB for mammoth. It's 6x to 15x faster there. If your users convert one small file, mammoth is the better pick.
 
-**Is it fast because of Blood?** Mostly it's the design: it reads the file once and writes the HTML as it goes. We wrote the same design in Rust (`rival-rust`) to check. On 7 files Rust takes 0.97 of Blood's time on average, which is a tie. Rust is up to 14% faster on long text, Blood is up to 16% faster on files with pictures, and Rust uses less memory.
+**Is it fast because of Blood?** Mostly it's the design: it reads the file once and writes the HTML as it goes. We wrote [the same design in Rust](https://github.com/aloki-alok/blood-docx/tree/v0.1.0/rival-rust) to check. On 7 files Rust takes 0.97 of Blood's time on average, which is a tie. Rust is up to 14% faster on long text, Blood is up to 16% faster on files with pictures, and Rust uses less memory.
 
 ## Bad files
 
@@ -146,16 +146,20 @@ On older macOS, musl Linux and other systems, install `blood-docx[wasm]`. If a P
 ```sh
 tools/build.sh
 node --test npm/test/*.test.js
-node tools/compare.cjs <mammoth folder> default <folder of .docx files>
-node tools/race-all.cjs <mammoth folder> <text file with one .docx path per line>
-node tools/fuzz.cjs <mammoth folder> 1 3000
-python3 tools/race-native.py <.docx files>
 tools/wheel.sh macos-arm64 macosx_15_0_arm64 dylib
-python python/tests/compare_markdown.py <list of files> 0 1 <file for the odd ones>
-python python/tests/bench.py <.docx files>
 ```
 
-You need Blood 0.0.30, and a `wasm-ld` named in `BLOOD_WASM_LD`. `race-native.py` also needs `cargo build --release` in `rival-rust`.
+| Check | Command |
+|---|---|
+| Same HTML as mammoth | `node bench/compare-html.cjs <mammoth folder> default <folder of .docx files>` |
+| Same Markdown as markitdown | `python bench/compare-markdown.py <list of files> 0 1 <file for the odd ones>` |
+| HTML speed on many files | `node bench/speed-html.cjs <mammoth folder> <list of files>` |
+| Markdown speed on many files | `python bench/speed-all-files.py <list of files>` |
+| Markdown speed and memory on one file | `python bench/speed-one-file.py <.docx files>` |
+| Random documents | `node tests/fuzz.cjs <mammoth folder> 1 3000` |
+| Broken and hostile files | `node tests/hostile.cjs <mammoth folder> <list of files> 5` |
+
+A list is a text file with one .docx path per line. You need Blood 0.0.30, and a `wasm-ld` named in `BLOOD_WASM_LD`.
 
 ## Thanks
 
@@ -163,4 +167,4 @@ The conversion rules, the built-in style map and the warning texts follow mammot
 
 ## Licence
 
-MIT. The licences of mammoth, dingbat-to-unicode and the Blood runtime are in [`licenses`](licenses). This project is not affiliated with Anomaly, who make Blood, or with Microsoft.
+MIT. The code we build on is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). This project is not affiliated with Anomaly, who make Blood, or with Microsoft.
