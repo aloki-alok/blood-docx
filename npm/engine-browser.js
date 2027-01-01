@@ -9,8 +9,9 @@ function inflater() {
   }
 }
 
-module.exports = () => {
+module.exports = async () => {
   const inflate = inflater();
-  const bytes = Uint8Array.from(atob(packedEngine), (c) => c.charCodeAt(0));
-  return new Response(new Blob([bytes]).stream().pipeThrough(inflate)).arrayBuffer();
+  const packed = Uint8Array.from(atob(packedEngine.code), (c) => c.charCodeAt(0));
+  const bytes = await new Response(new Blob([packed]).stream().pipeThrough(inflate)).arrayBuffer();
+  return { bytes, crcTablesAt: packedEngine.crcTablesAt };
 };

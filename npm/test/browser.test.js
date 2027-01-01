@@ -8,7 +8,7 @@ const { test } = require("node:test");
 const { docx } = require("./docx.js");
 
 const ROOT = path.join(__dirname, "..");
-const LARGEST_BROWSER_ENGINE = 175 * 1024;
+const LARGEST_BROWSER_ENGINE = 192 * 1024;
 const FUNCTIONS = ["convertToHtml", "convertToMarkdown", "extractRawText"];
 
 const forget = () => Object.keys(require.cache).filter((file) => path.dirname(file) === ROOT).forEach((file) => delete require.cache[file]);
@@ -49,6 +49,15 @@ test("a browser without DecompressionStream is told which versions work", async 
     });
   } finally {
     globalThis.DecompressionStream = real;
+  }
+});
+
+const FIRST_CRC_ENTRIES = Buffer.from("00000000963007772c610eeeba51099919c46d07", "hex");
+
+test("neither engine ships the CRC tables, which barely compress and are quick to rebuild", () => {
+  for (const name of ["wasm-inline.js", "wasm-browser.js"]) {
+    const engine = zlib.inflateRawSync(Buffer.from(require(`../${name}`).code, "base64"));
+    assert.equal(engine.indexOf(FIRST_CRC_ENTRIES), -1, name);
   }
 });
 

@@ -1,5 +1,5 @@
 "use strict";
-const engineBytes = require("./engine-node.js");
+const unpackEngine = require("./engine-node.js");
 const { readPath, readUri } = require("./files-node.js");
 
 const MEMORY_TO_DROP = 256 * 1024 * 1024;
@@ -10,9 +10,29 @@ const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 let compiled;
 let starting;
 
+async function compileEngine() {
+  const { bytes, crcTablesAt } = await unpackEngine();
+  return { module: await WebAssembly.compile(bytes), crcTablesAt };
+}
+
+function writeCrcTables(memory, addresses) {
+  const first = Uint32Array.from({ length: 256 }, (_, index) => {
+    let value = index;
+    for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+    return value;
+  });
+  let table = first;
+  for (const address of addresses) {
+    new Uint32Array(memory.buffer, address, 256).set(table);
+    table = table.map((value) => (value >>> 8) ^ first[value & 255]);
+  }
+}
+
 async function start() {
-  compiled ??= WebAssembly.compile(await engineBytes());
-  const instance = await WebAssembly.instantiate(await compiled, {});
+  compiled ??= compileEngine();
+  const { module, crcTablesAt } = await compiled;
+  const instance = await WebAssembly.instantiate(module, {});
+  writeCrcTables(instance.exports.memory, crcTablesAt);
   instance.exports.__wasm_call_ctors?.();
   return { ...instance.exports, retired: false };
 }
