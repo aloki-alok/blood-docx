@@ -17,6 +17,7 @@ In the browser, pass `{ arrayBuffer }` instead of `{ path }`. It needs Chrome 10
 - The Markdown has markitdown's layout. Word equations come out as LaTeX.
 - For Word files, the HTML is the same as mammoth's, about 15 times faster. If you use mammoth, change the `require` line: `convertToHtml`, `extractRawText`, `readEmbeddedStyleMap`, `images` and the options work the same way.
 - `transformDocument`, `prettyPrint` and `embedStyleMap` are not supported.
+- Numbers keep every stored digit, up to 15, in the cell's own style, so ₹135.4567 stays ₹135.4567 when Excel shows ₹135.
 - It does not read PDF, .xls, .ppt, .xlsb or encrypted files. It skips comments, and charts inside Excel files.
 - It's 196 KB gzipped, against 100 KB for mammoth.
 - The HTML is not sanitized. If strangers upload the files, run it through DOMPurify or similar.
