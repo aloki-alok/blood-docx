@@ -29,7 +29,6 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -qy lld
           pip install -q uv==0.11.8
-          export BLOOD_WASM_LD="$(command -v wasm-ld || ls /usr/bin/wasm-ld-* | tail -1)"
           blood pkg fetch
           tools/build.sh
           tools/wheel.sh wasm any wasm

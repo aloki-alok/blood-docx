@@ -34,7 +34,7 @@ jobs:
       - name: Build
         run: |
           sudo apt-get update -q && sudo apt-get install -qy lld
-          export BLOOD_WASM_LD="$(command -v wasm-ld || ls /usr/bin/wasm-ld-* | tail -1)"
+          pipx install uv==0.11.8
           blood pkg fetch
           tools/build.sh
           cd site && npm ci && npm run build

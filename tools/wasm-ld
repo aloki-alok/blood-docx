@@ -1,0 +1,2 @@
+#!/bin/sh
+exec uvx --quiet --from ziglang==0.16.0 python-zig wasm-ld "$@"
