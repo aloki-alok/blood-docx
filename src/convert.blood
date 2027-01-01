@@ -25,7 +25,7 @@ pub fn limits() -> zip.Options {
 const UNDERLINE_RULE: str = "u => u"
 
 @derive(Eq, Show)
-pub enum NotWord { NoDocument, NoBody }
+pub enum NotWord { NoDocument, NoBody, TooLarge, BinaryWorkbook }
 
 const OFFICE: str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
 
@@ -200,6 +200,9 @@ pub fn convert(raw: [u8], options: Options) -> Output fails { zip.Error, xml.Err
     let archive = open_archive(raw)?
     let package = read_relations(part(archive, "_rels/.rels")?)?
     let main = locate(archive, package, "officeDocument", "", "word/document.xml")
+    if main != "word/document.xml" || zip.Archive.find(archive, main) is .None {
+        if find_office(archive, main)? is .Some(found) { return convert_office(archive, found, options)? }
+    }
     if zip.Archive.find(archive, main) is .None { fail NotWord.NoDocument }
     let rel = read_relations(part(archive, relations_path(main))?)?
     let (dir, _) = split_path(main)
@@ -262,6 +265,8 @@ pub fn convert_or_explain(raw: [u8], options: Options) -> Result<Output, str> {
     let done = convert(raw, options) catch {
         NotWord.NoDocument => return .Err("Could not find main document part. Are you sure this is a valid .docx file?"),
         NotWord.NoBody => return .Err("Could not find the body element: are you sure this is a docx file?"),
+        NotWord.TooLarge => return .Err("This file unpacks to more than the size limit"),
+        NotWord.BinaryWorkbook => return .Err("This is a binary .xlsb workbook, which is not supported"),
         xml.Error.Truncated { .. } => return .Err("This file holds broken XML: it ends too early"),
         xml.Error.Malformed { at, fault } => return .Err("This file holds broken XML: $fault at byte $at"),
         xml.Error.TooLarge { .. } | xml.Error.TooManyAttributes { .. } => return .Err("This file is nested too deeply or has too many attributes"),

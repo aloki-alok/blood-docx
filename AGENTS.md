@@ -1,10 +1,14 @@
 # Notes for agents
 
-blood-docx turns Word files into Markdown and HTML. The engine is written in Blood, in `src/`. `npm/` runs it as WebAssembly and `python/` runs it as a native library. `bench/` compares speed and output with other tools, `tests/` tries to break it, and `site/` is the website.
+blood-docx turns Word and Excel files into Markdown, HTML and plain text. The engine is written in Blood, in `src/`. `npm/` runs it as WebAssembly and `python/` runs it as a native library. `bench/` compares speed and output with other tools, `tests/` tries to break it, and `site/` is the website.
 
 | Work | File |
 |---|---|
-| Zip and XML parts | `src/parts.blood`, `src/tree.blood` |
+| Zip and XML parts | `src/parts.blood`, `src/tree.blood`, `src/reader.blood` |
+| Telling Excel from Word | `src/office.blood` |
+| Excel sheets | `src/sheets.blood` |
+| Excel number and date formats | `src/numbers.blood` |
+| Markdown, HTML and text for Excel | `src/writer.blood` |
 | Word rules and styles | `src/body.blood`, `src/rules.blood`, `src/symbols.blood` |
 | HTML writer | `src/html.blood`, `src/convert.blood` |
 | Markdown writer | `src/markdown.blood` |

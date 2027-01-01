@@ -1,0 +1,65 @@
+namespace blood_docx
+
+@derive(Eq, Copy, Show)
+pub enum Kind { Sheets, Slides }
+
+pub struct Found { pub kind: Kind, pub main: str }
+
+pub fn find_office(archive: zip.Archive, main: str) -> Option<Found> fails { zip.Error, xml.Error, NotWord } {
+    let candidates: Vec<str> = [main.clone(), "xl/workbook.xml", "ppt/presentation.xml"]
+    let path = ""
+    for candidate in candidates {
+        if zip.Archive.find(archive, candidate) is .Some(_) { path = candidate.clone(); break }
+    }
+    if path.is_empty() { return .None }
+    let types = read_types(part(archive, "[Content_Types].xml")?)?
+    let kind = types.find(path) ?? ""
+    if path.ends_with(".bin") && path.starts_with("xl/") { fail NotWord.BinaryWorkbook }
+    if kind.contains("spreadsheetml") || kind.contains("ms-excel") || path.starts_with("xl/") { return .Some(Found { kind: .Sheets, main: move path }) }
+    if kind.contains("presentationml") || kind.contains("ms-powerpoint") || path.starts_with("ppt/") { return .Some(Found { kind: .Slides, main: move path }) }
+    .None
+}
+
+pub fn convert_office(archive: zip.Archive, found: Found, options: Options) -> Output fails { zip.Error, xml.Error, NotWord } {
+    let format = if options.raw_text { Format.Text } else if options.markdown { Format.Markdown } else { Format.Html }
+    let w = Writer.new(format)
+    match found.kind {
+        .Sheets => write_sheets(archive, found.main, mut w)?,
+        .Slides => { fail NotWord.NoDocument },
+    }
+    if w.overflow { fail NotWord.TooLarge }
+    Output { html: Writer.finish(move w), messages: [], pictures: [] }
+}
+
+pub fn resolve_target(base: str, target: str) -> str {
+    let rooted = target.starts_with("/")
+    let pieces: Vec<str> = []
+    if !rooted && !base.is_empty() { for piece in base.split("/") { pieces.push(piece.clone()) } }
+    for piece in target.split("/") {
+        if piece.is_empty() || piece == "." { continue }
+        if piece == ".." {
+            if pieces.len() > 0 { pieces.truncate(pieces.len() - 1) }
+        } else {
+            pieces.push(piece.clone())
+        }
+    }
+    std.text.join(pieces, "/")
+}
+
+pub fn related(archive: zip.Archive, path: str) -> Relations fails { zip.Error, xml.Error } {
+    read_relations(part(archive, relations_path(path))?)?
+}
+
+pub fn target_of(rel: Relations, path: str, id: str) -> str {
+    let .Some(target) = rel.targets.get_cloned(id) else { return "" }
+    let (dir, _) = split_path(path)
+    resolve_target(dir, target)
+}
+
+pub fn target_of_kind(rel: Relations, path: str, kind: str) -> str {
+    let (dir, _) = split_path(path)
+    for entry in rel.by_type {
+        if entry.0.ends_with(kind) { return resolve_target(dir, entry.1) }
+    }
+    ""
+}

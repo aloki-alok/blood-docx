@@ -1,0 +1,111 @@
+namespace blood_docx
+
+pub struct Reader {
+    scan: xml.Scanner
+    priv open: Vec<xml.Token>
+    priv hollow: bool
+}
+
+pub fn Reader.open(raw: [u8]) -> Reader {
+    let opts = xml.Options { max_token_bytes: raw.len() + 64, max_buffer_bytes: raw.len() + 64 }
+    let scan = xml.Scanner.with_options(opts)
+    scan.push(if raw.len() >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF { raw[3..raw.len()] } else { raw })
+    scan.finish()
+    Reader { scan: move scan, open: [], hollow: false }
+}
+
+priv fn closes(r: Reader, end: xml.Token) -> bool {
+    if r.open.len() == 0 { return false }
+    let buf = r.scan.buffer()
+    std.bytes.eq(r.open[r.open.len() - 1].qualified(buf), end.qualified(buf))
+}
+
+priv fn Reader.leave(mut r: Reader) { r.open.truncate(r.open.len() - 1) }
+
+pub fn Reader.child(mut r: Reader) -> Option<xml.Token> fails { xml.Error } {
+    if r.hollow {
+        r.hollow = false
+        r.leave()
+        return .None
+    }
+    loop {
+        match r.scan.next()? {
+            .Token { token } => match token.kind {
+                .StartTag | .EmptyTag => {
+                    if r.open.len() == MAX_DEPTH { fail xml.Error.TooLarge { at: token.body_start, cap: MAX_DEPTH } }
+                    r.open.push(token)
+                    r.hollow = token.kind is .EmptyTag
+                    return .Some(token)
+                },
+                .EndTag => {
+                    if !closes(r, token) { fail xml.Error.Malformed { at: token.body_start, fault: .BadMarkup } }
+                    r.leave()
+                    return .None
+                },
+                _ => {},
+            },
+            .NeedMore | .Eof => {
+                if r.open.len() > 0 { fail xml.Error.Truncated { at: r.scan.buffer().len() } }
+                return .None
+            },
+        }
+    }
+}
+
+pub fn Reader.skip(mut r: Reader) fails { xml.Error } {
+    let target = r.open.len()
+    while r.open.len() >= target {
+        let _ = r.child()?
+    }
+}
+
+pub fn Reader.text_into(mut r: Reader, mut out: std.bytes.Bytes) fails { xml.Error } {
+    let target = r.open.len()
+    if r.hollow {
+        r.hollow = false
+        r.leave()
+        return
+    }
+    while r.open.len() >= target {
+        match r.scan.next()? {
+            .Token { token } => match token.kind {
+                .Text => xml.decode_into(token.content(r.scan.buffer()), mut out),
+                .Cdata => out.push_bytes(token.content(r.scan.buffer())),
+                .StartTag => {
+                    if r.open.len() == MAX_DEPTH { fail xml.Error.TooLarge { at: token.body_start, cap: MAX_DEPTH } }
+                    r.open.push(token)
+                },
+                .EndTag => {
+                    if !closes(r, token) { fail xml.Error.Malformed { at: token.body_start, fault: .BadMarkup } }
+                    r.leave()
+                },
+                _ => {},
+            },
+            .NeedMore | .Eof => { fail xml.Error.Truncated { at: r.scan.buffer().len() } },
+        }
+    }
+}
+
+pub fn Reader.text(mut r: Reader) -> str fails { xml.Error } {
+    let out = std.bytes.Bytes.new()
+    r.text_into(mut out)?
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+pub fn Reader.is(r: Reader, token: xml.Token, name: str) -> bool { std.bytes.eq(token.local(r.scan.buffer()), name) }
+
+pub fn Reader.name(r: Reader, token: xml.Token) -> str { short_text(token.local(r.scan.buffer())) }
+
+priv fn find_attr(r: Reader, token: xml.Token, name: str, prefixed: bool) -> Option<str> {
+    let buf = r.scan.buffer()
+    let attrs = token.attrs(buf)
+    loop {
+        let .Some(a) = attrs.next(buf) else { return .None }
+        if std.bytes.eq(a.local(buf), name) && (a.prefix(buf).len() > 0) == prefixed { return .Some(a.value(buf)) }
+    }
+    .None
+}
+
+pub fn Reader.attr(r: Reader, token: xml.Token, name: str) -> Option<str> { find_attr(r, token, name, false) }
+
+pub fn Reader.link(r: Reader, token: xml.Token, name: str) -> Option<str> { find_attr(r, token, name, true) }

@@ -1,0 +1,255 @@
+namespace blood_docx
+
+pub const MAX_WRITTEN: u64 = 268_435_456
+
+@derive(Eq, Copy, Show)
+pub enum Format { Markdown, Html, Text }
+
+pub struct Span { pub text: str, pub href: str }
+
+@derive(Eq, Copy, Show)
+enum Last { Nothing, Block, Lead, Slide, Item }
+
+pub struct Writer {
+    pub out: std.bytes.Bytes
+    pub format: Format
+    pub overflow: bool
+    priv last: Last
+    priv lists: Vec<bool>
+    priv numbers: Vec<u64>
+    priv cells: u64
+    priv rows: u64
+}
+
+pub fn Writer.new(format: Format) -> Writer {
+    Writer { out: std.bytes.Bytes.new(), format, overflow: false, last: .Nothing, lists: [], numbers: [], cells: 0, rows: 0 }
+}
+
+priv fn Writer.room(mut w: Writer, size: u64) -> bool {
+    if w.out.len() + size > MAX_WRITTEN { w.overflow = true }
+    !w.overflow
+}
+
+priv fn Writer.separate(mut w: Writer) {
+    w.end_lists(0)
+    if w.format != .Markdown { return }
+    match w.last {
+        .Nothing => {},
+        .Lead | .Slide => w.out.push_byte('\n'),
+        _ => w.out.push_str("\n\n"),
+    }
+}
+
+priv fn push_markdown(mut out: std.bytes.Bytes, text: str, line_break: str, in_cell: bool) {
+    let raw = std.bytes.of_str(text)
+    let slashes: u64 = 0
+    for b in raw.view_of() {
+        if b == '\r' { continue }
+        if b == '\n' {
+            out.push_str(line_break)
+        } else if b == '*' || b == '_' {
+            out.push_byte('\\')
+            out.push_byte(b)
+        } else if b == '|' && in_cell {
+            for _ in 0..slashes + 1 { out.push_byte('\\') }
+            out.push_byte('|')
+        } else {
+            out.push_byte(b)
+        }
+        slashes = if b == '\\' { slashes + 1 } else { 0 }
+    }
+}
+
+priv fn push_html(mut out: std.bytes.Bytes, text: str) {
+    let pieces = text.split("\n")
+    for i in 0..pieces.len() {
+        if i > 0 { out.push_str("<br />") }
+        push_escaped(mut out, std.bytes.of_str(pieces[i].replace("\r", "")).view_of(), true)
+    }
+}
+
+priv fn Writer.inline(mut w: Writer, spans: Vec<Span>, line_break: str) {
+    for span in spans {
+        if !w.room(span.text.len()) { return }
+        let url = if span.href.is_empty() { "" } else { markdown_url(span.href) ?? "" }
+        match w.format {
+            .Markdown => {
+                if !url.is_empty() { w.out.push_byte('[') }
+                push_markdown(mut w.out, span.text, line_break, false)
+                if !url.is_empty() { w.out.push_str("]($url)") }
+            },
+            .Html => {
+                if !url.is_empty() {
+                    w.out.push_str("<a href=\"")
+                    push_html(mut w.out, url)
+                    w.out.push_str("\">")
+                }
+                push_html(mut w.out, span.text)
+                if !url.is_empty() { w.out.push_str("</a>") }
+            },
+            .Text => w.out.push_str(span.text),
+        }
+    }
+}
+
+pub fn Writer.heading(mut w: Writer, level: u64, spans: Vec<Span>) {
+    if w.format == .Markdown && w.last == .Lead { w.out.push_byte('\n') }
+    w.separate()
+    let tag = "h$level"
+    match w.format {
+        .Markdown => { w.out.push_str("######"[0..level]); w.out.push_byte(' ') },
+        .Html => w.out.push_str("<$tag>"),
+        .Text => {},
+    }
+    w.inline(spans, " ")
+    match w.format {
+        .Html => w.out.push_str("</$tag>"),
+        .Text => w.out.push_str("\n\n"),
+        .Markdown => {},
+    }
+    w.last = .Lead
+}
+
+pub fn Writer.paragraph(mut w: Writer, spans: Vec<Span>) {
+    w.separate()
+    if w.format == .Html { w.out.push_str("<p>") }
+    w.inline(spans, "  \n")
+    match w.format {
+        .Html => w.out.push_str("</p>"),
+        .Text => w.out.push_str("\n\n"),
+        .Markdown => {},
+    }
+    w.last = .Block
+}
+
+priv fn Writer.end_lists(mut w: Writer, depth: u64) {
+    while w.lists.len() > depth {
+        if w.format == .Html { w.out.push_str(if w.lists[w.lists.len() - 1] { "</li></ol>" } else { "</li></ul>" }) }
+        w.lists.truncate(w.lists.len() - 1)
+        w.numbers.truncate(w.numbers.len() - 1)
+    }
+}
+
+pub fn Writer.item(mut w: Writer, level: u64, ordered: bool, spans: Vec<Span>) {
+    if w.format == .Markdown && w.last != .Nothing { w.out.push_str(if w.last == .Block { "\n\n" } else { "\n" }) }
+    let depth = std.num.min(level, 8) + 1
+    w.end_lists(depth)
+    let sibling = w.lists.len() == depth
+    if sibling && w.lists[depth - 1] != ordered {
+        w.end_lists(depth - 1)
+        sibling = false
+    }
+    if sibling && w.format == .Html { w.out.push_str("</li><li>") }
+    while w.lists.len() < depth {
+        w.lists.push(ordered)
+        w.numbers.push(0)
+        if w.format == .Html { w.out.push_str(if ordered { "<ol><li>" } else { "<ul><li>" }) }
+    }
+    w.numbers[depth - 1] = w.numbers[depth - 1] + 1
+    if w.format == .Markdown {
+        for i in 0..depth - 1 { w.out.push_str(if w.lists[i] { "   " } else { "  " }) }
+        if ordered {
+            w.out.push_str("${w.numbers[depth - 1]}. ")
+        } else {
+            w.out.push_str(match (depth - 1) % 3 { 0 => "* ", 1 => "+ ", _ => "- " })
+        }
+    }
+    w.inline(spans, " ")
+    if w.format == .Text { w.out.push_str("\n\n") }
+    w.last = .Item
+}
+
+pub fn Writer.table(mut w: Writer) {
+    w.separate()
+    if w.format == .Html { w.out.push_str("<table>") }
+    w.rows = 0
+}
+
+pub fn Writer.row(mut w: Writer) {
+    w.cells = 0
+    match w.format {
+        .Markdown => { if w.rows > 0 { w.out.push_byte('\n') }; w.out.push_byte('|') },
+        .Html => w.out.push_str(if w.rows == 0 { "<thead><tr>" } else if w.rows == 1 { "<tbody><tr>" } else { "<tr>" }),
+        .Text => {},
+    }
+}
+
+pub fn Writer.cell(mut w: Writer, text: str) {
+    if !w.room(text.len()) { return }
+    match w.format {
+        .Markdown => {
+            w.out.push_byte(' ')
+            push_markdown(mut w.out, text, " ", true)
+            w.out.push_str(" |")
+        },
+        .Html => {
+            w.out.push_str(if w.rows == 0 { "<th>" } else { "<td>" })
+            push_html(mut w.out, text)
+            w.out.push_str(if w.rows == 0 { "</th>" } else { "</td>" })
+        },
+        .Text => {
+            if w.cells > 0 { w.out.push_byte('\t') }
+            w.out.push_str(text)
+        },
+    }
+    w.cells += 1
+}
+
+pub fn Writer.end_row(mut w: Writer) {
+    match w.format {
+        .Markdown => {
+            if w.rows == 0 {
+                w.out.push_str("\n|")
+                for _ in 0..w.cells { w.out.push_str(" --- |") }
+            }
+        },
+        .Html => w.out.push_str(if w.rows == 0 { "</tr></thead>" } else { "</tr>" }),
+        .Text => w.out.push_byte('\n'),
+    }
+    w.rows += 1
+    let _ = w.room(0)
+}
+
+pub fn Writer.end_table(mut w: Writer) {
+    match w.format {
+        .Html => w.out.push_str(if w.rows > 1 { "</tbody></table>" } else { "</table>" }),
+        .Text => w.out.push_byte('\n'),
+        .Markdown => {},
+    }
+    w.last = .Block
+}
+
+pub fn Writer.picture(mut w: Writer, alt: str, source: str) {
+    if !w.room(alt.len() + source.len()) { return }
+    w.separate()
+    let clean = alt.replace("\r", " ").replace("\n", " ").replace("[", " ").replace("]", " ")
+    match w.format {
+        .Markdown => w.out.push_str("![$clean]($source)"),
+        .Html => {
+            w.out.push_str("<img src=\"")
+            push_html(mut w.out, source)
+            w.out.push_str("\" alt=\"")
+            push_html(mut w.out, clean)
+            w.out.push_str("\" />")
+        },
+        .Text => {},
+    }
+    if w.format != .Text { w.last = .Block }
+}
+
+pub fn Writer.slide(mut w: Writer, number: u64) {
+    w.separate()
+    if w.format == .Text { return }
+    w.out.push_str("<!-- Slide number: $number -->")
+    w.last = .Slide
+}
+
+pub fn Writer.finish(move w: Writer) -> Vec<u8> {
+    w.end_lists(0)
+    let out = std.mem.take(mut w.out)
+    let raw = std.bytes.Bytes.into_vec(move out)
+    let end = raw.len()
+    while w.format == .Text && end > 0 && raw[end - 1] == '\n' { end -= 1 }
+    if end < raw.len() { raw.truncate(end) }
+    move raw
+}

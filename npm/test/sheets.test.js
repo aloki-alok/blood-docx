@@ -1,0 +1,132 @@
+"use strict";
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const { convertToMarkdown, convertToHtml, extractRawText } = require("..");
+const { xlsx, row, inline, number } = require("./office.js");
+
+const markdown = async (buffer) => (await convertToMarkdown({ buffer })).value;
+const one = (rows, options) => xlsx([{ name: "S", rows }], options);
+
+test("each sheet is a heading and a table whose first row is the header", async () => {
+  const file = xlsx([
+    { name: "First", rows: row(inline("a"), inline("b")) + row(number(1), number(2)) },
+    { name: "Second", rows: row(inline("c")) },
+  ]);
+  assert.equal(await markdown(file), "## First\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n## Second\n| c |\n| --- |");
+  assert.equal((await convertToHtml({ buffer: file })).value,
+    "<h2>First</h2><table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table><h2>Second</h2><table><thead><tr><th>c</th></tr></thead></table>");
+  assert.equal((await extractRawText({ buffer: file })).value, "First\n\na\tb\n1\t2\n\nSecond\n\nc");
+});
+
+test("shared strings, rich text and inline rich text read in full", async () => {
+  const shared = ["plain", '<r><t>bo</t></r><r><t xml:space="preserve">ld </t></r><rPh sb="0" eb="1"><t>phonetic</t></rPh>'];
+  const rich = '<c t="inlineStr"><is><r><t>in</t></r><r><t>line</t></r></is></c>';
+  const file = one(row('<c t="s"><v>0</v></c>', '<c t="s"><v>1</v></c>', rich), { shared });
+  assert.equal(await markdown(file), "## S\n| plain | bold  | inline |\n| --- | --- | --- |");
+});
+
+test("a pipe, a line break and an encoded control character stay inside their cell", async () => {
+  const file = one(row(inline("a|b"), inline("one\ntwo"), inline("x_x000D_\ny"), inline("*_")));
+  assert.equal(await markdown(file), "## S\n| a\\|b | one two | x y | \\*\\_ |\n| --- | --- | --- | --- |");
+  assert.match((await convertToHtml({ buffer: file })).value, /<th>one<br \/>two<\/th>/);
+});
+
+test("booleans, errors and the saved value of a formula", async () => {
+  const cells = ['<c t="b"><v>1</v></c>', '<c t="b"><v>0</v></c>', '<c t="e"><v>#DIV/0!</v></c>', '<c><f>1+1</f><v>2</v></c>', '<c t="str"><f>A1</f><v>word</v></c>', "<c><f>SUM(A1:A2)</f></c>"];
+  assert.match(await markdown(one(row(...cells))), /\| TRUE \| FALSE \| #DIV\/0! \| 2 \| word \| =SUM\(A1:A2\) \|/);
+});
+
+const shows = async (cases, options = {}) => {
+  const formats = cases.map(([code], i) => [200 + i, code]).filter(([, code]) => typeof code === "string");
+  const styles = [0, ...cases.map(([code], i) => (typeof code === "string" ? 200 + i : code))];
+  const cells = cases.map(([, value], i) => number(value, i + 1));
+  const got = (await extractRawText({ buffer: one(cells.map((c) => row(c)).join(""), { formats, styles, ...options }) })).value.split("\n").slice(2);
+  assert.deepEqual(got, cases.map(([, , shown]) => shown));
+};
+
+test("long numbers and fractions show without float noise", () => shows([
+  [0, "0.30000000000000004", "0.3"],
+  [0, "12345678901234567890", "12345678901234600000"],
+  [0, "1E+22", "1E+22"],
+  [0, "1.5E-10", "1.5E-10"],
+  [0, "-42", "-42"],
+  [0, "2.5000000000000001E-2", "0.025"],
+]));
+
+test("percentages, currency, leading zeros and thousands show as Excel shows them", () => shows([
+  [9, "0.125", "13%"],
+  [10, "0.125", "12.50%"],
+  ['"$"#,##0.00', "1234.5", "$1,234.50"],
+  ["[$€-407]#,##0.00;-[$€-407]#,##0.00", "-1234567.891", "-€1,234,567.89"],
+  ["00000", "123", "00123"],
+  [3, "1234567", "1,234,567"],
+  [37, "-5", "(5)"],
+  [44, "0", "$-"],
+  [44, "12", "$12.00"],
+  ['#,##0.0,,"M"', "12345678", "12.3M"],
+  [11, "12345", "1.23E+04"],
+  ["000-00-0000", "123456789", "123-45-6789"],
+  ['0.00" kg";[Red]"minus "0.00" kg"', "-2", "minus 2.00 kg"],
+  ["#.##", "3.1", "3.1"],
+  ["# ?/?", "0.5", "0.5"],
+  [";;;", "7", "7"],
+  ["@", "7", "7"],
+]));
+
+test("dates and times read as ISO dates in the 1900 system", () => shows([
+  [14, "45000", "2023-03-15"],
+  [22, "45000.5", "2023-03-15 12:00:00"],
+  ["dd/mm/yyyy", "1", "1900-01-01"],
+  ["d-mmm-yy", "59", "1900-02-28"],
+  ["d-mmm-yy", "60", "1900-02-29"],
+  ["d-mmm-yy", "61", "1900-03-01"],
+  [20, "0.5", "12:00:00"],
+  ["h:mm AM/PM", "0.999999999", "00:00:00"],
+  [46, "1.5", "36:00:00"],
+  ['[$-409]mmmm\\ d\\,\\ yyyy;@', "2958465", "9999-12-31"],
+  [14, "-1", "-1"],
+  [14, "1e9", "1000000000"],
+  ['0 "days"', "3", "3 days"],
+]));
+
+test("a workbook that counts from 1904 reads its dates from 1904", () => shows([
+  [14, "1", "1904-01-02"],
+  [14, "43538", "2023-03-15"],
+], { from1904: true }));
+
+test("a merged range keeps its value once and the columns stay aligned", async () => {
+  const file = xlsx([{ name: "S", rows: row(inline("wide", "A1")) + row(inline("a", "A2"), inline("b", "B2")), after: '<mergeCells><mergeCell ref="A1:B1"/></mergeCells>' }]);
+  assert.equal(await markdown(file), "## S\n| wide |  |\n| --- | --- |\n| a | b |");
+});
+
+test("hidden sheets are kept, an empty sheet is only its heading", async () => {
+  const file = xlsx([{ name: "Empty" }, { name: "Hidden", state: "hidden", rows: row(inline("secret")) }]);
+  assert.equal(await markdown(file), "## Empty\n\n## Hidden\n| secret |\n| --- |");
+});
+
+test("a sheet starts at its first value and keeps the gaps inside", async () => {
+  const file = one(row(inline("x", "C3")) + '<row r="5"><c r="E5"><v>7</v></c><c r="F5" s="0"/></row>');
+  assert.equal(await markdown(file), "## S\n| x |  |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  | 7 |");
+});
+
+test("a cell at the far corner does not build the empty grid between", async () => {
+  const file = one(row(inline("first", "A1")) + '<row r="1048576"><c r="XFD1048576"><v>9</v></c></row>');
+  assert.equal(await markdown(file), "## S\n| first |  |\n| --- | --- |\n|  | 9 |");
+});
+
+test("cells on a long diagonal become an address list, not a square of blanks", async () => {
+  const rows = Array.from({ length: 2000 }, (_, i) => `<row r="${i + 1}">${number(i, 0, `${String.fromCharCode(65 + (i / 676 | 0), 65 + (i / 26 | 0) % 26, 65 + i % 26)}${i + 1}`)}</row>`).join("");
+  const value = await markdown(one(rows));
+  assert.ok(value.startsWith("## S\n| Cell | Value |\n| --- | --- |\n| AAA1 | 0 |\n| AAB2 | 1 |"), value.slice(0, 80));
+  assert.equal(value.split("\n").length, 2003);
+});
+
+test("cells written out of order or twice are read in sheet order, last one kept", async () => {
+  const file = one('<row r="2"><c r="B2"><v>4</v></c><c r="A2"><v>3</v></c></row><row r="1"><c r="A1"><v>1</v></c><c r="B1"><v>9</v></c><c r="B1"><v>2</v></c></row>');
+  assert.equal(await markdown(file), "## S\n| 1 | 2 |\n| --- | --- |\n| 3 | 4 |");
+});
+
+test("the type comes from the content, not from the main part's name", async () => {
+  const strict = xlsx([{ name: "S", rows: row(inline("x")) }]);
+  assert.equal((await convertToMarkdown({ arrayBuffer: strict.buffer.slice(strict.byteOffset, strict.byteOffset + strict.length) })).value, "## S\n| x |\n| --- |");
+});
