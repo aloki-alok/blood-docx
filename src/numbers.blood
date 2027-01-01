@@ -67,6 +67,11 @@ fn Decimal.clear(mut d: Decimal) {
     d.negative = false
 }
 
+fn Decimal.trim(mut d: Decimal) {
+    while d.digits.len() > 0 && d.digits[d.digits.len() - 1] == '0' { d.digits.truncate(d.digits.len() - 1) }
+    if d.digits.len() == 0 { d.clear() }
+}
+
 fn Decimal.round_to(mut d: Decimal, keep: i64) {
     if keep < 0 { d.clear(); return }
     let count = keep.to_u64()
@@ -86,8 +91,7 @@ fn Decimal.round_to(mut d: Decimal, keep: i64) {
             d.digits[at - 1] = d.digits[at - 1] + 1
         }
     }
-    while d.digits.len() > 0 && d.digits[d.digits.len() - 1] == '0' { d.digits.truncate(d.digits.len() - 1) }
-    if d.digits.len() == 0 { d.clear() }
+    d.trim()
 }
 
 fn Decimal.digit(d: Decimal, place: i64) -> u8 {
@@ -138,7 +142,7 @@ pub fn general(given: Decimal) -> str {
 }
 
 @derive(Eq, Copy, Show)
-enum Slot { Literal, Zero, Hash, Point, Exponent, General, Text }
+enum Slot { Literal, Zero, Hash, Point, Exponent, General, Text, Fraction }
 
 struct Token { slot: Slot, text: str }
 
@@ -245,6 +249,14 @@ fn Condition.only_negatives(c: Condition) -> bool {
     }
 }
 
+fn is_placeholder(slot: Slot) -> bool { slot == .Zero || slot == .Hash }
+
+fn denominator_end(code: [u8], from: u64) -> u64 {
+    let at = from
+    while at < code.len() && (code[at] == '?' || code[at] == '#' || code[at] >= '0' && code[at] <= '9') { at += 1 }
+    at
+}
+
 fn read_section(code: [u8], from: u64) -> (Section, u64) {
     let s = Section { kind: .Number, tokens: [], percents: 0, thousands: false, scale: 0, sign_of_exponent: false, condition: .None }
     let l = Letters { year_or_day: false, month: false, clock: false, elapsed: false }
@@ -311,10 +323,11 @@ fn read_section(code: [u8], from: u64) -> (Section, u64) {
             l.clock = true
         } else if b == '@' {
             s.tokens.push(Token { slot: .Text, text: "" })
-        } else if b == '/' && digits {
-            s.tokens.clear()
-            s.tokens.push(Token { slot: .General, text: "" })
-            return (Section { kind: .General, tokens: move s.tokens, percents: 0, thousands: false, scale: 0, sign_of_exponent: false, condition: std.mem.take(mut s.condition) }, find_from(code, at, ';'))
+        } else if b == '/' && digits && denominator_end(code, next) > next {
+            let end = denominator_end(code, next)
+            while s.tokens.len() > 0 && is_placeholder(s.tokens[s.tokens.len() - 1].slot) { s.tokens.truncate(s.tokens.len() - 1) }
+            s.tokens.push(Token { slot: .Fraction, text: std.text.from_utf8_lossy(code[next..end]) })
+            next = end
         } else {
             next = character_end(code, at)
             literal(mut s.tokens, code[at..next])
@@ -472,14 +485,109 @@ fn push_reversed(mut backwards: Vec<u8>, text: str) {
     }
 }
 
-fn push_whole(mut out: std.bytes.Bytes, s: Section, shape: Shape, d: Decimal) {
+fn backwards_is_open(s: Section, shape: Shape, at: u64) -> bool {
+    for i in at + 1..shape.split { if is_placeholder(s.tokens[i].slot) { return false } }
+    true
+}
+
+struct Ratio { whole: u64, numerator: u64, denominator: u64 }
+
+const LONGEST_EXACT: i64 = 12
+
+fn exact_ratio(d: Decimal, spec: str) -> Option<Ratio> {
+    let places = d.digits.len().to_i64() - d.point
+    if d.point > LONGEST_EXACT || places > LONGEST_EXACT { return .None }
+    let whole: u64 = 0
+    let place = d.point - 1
+    while place >= 0 {
+        whole = whole * 10 + (d.digit(place) - '0').to_u64()
+        place -= 1
+    }
+    let part: u64 = 0
+    let unit: u64 = 1
+    for i in 0..std.num.max(places, 0).to_u64() {
+        part = part * 10 + (d.digit(-1 - i.to_i64()) - '0').to_u64()
+        unit *= 10
+    }
+    let fixed = std.num.parse_u64(spec) ?? 0
+    if fixed > 1_000_000 { return .None }
+    let most: u64 = if spec.len() == 1 { 9 } else if spec.len() == 2 { 99 } else { 999 }
+    let denominator = if fixed > 0 { fixed } else { unit / common_divisor(part, unit) }
+    if fixed == 0 && denominator > most { return .None }
+    if part * denominator % unit != 0 { return .None }
+    .Some(Ratio { whole, numerator: part * denominator / unit, denominator })
+}
+
+fn common_divisor(a: u64, b: u64) -> u64 {
+    let x = a
+    let y = b
+    while y > 0 {
+        let rest = x % y
+        x = y
+        y = rest
+    }
+    x
+}
+
+fn push_count(mut out: std.bytes.Bytes, value: u64, grouped: bool) {
+    let text = "$value"
+    for i in 0..text.len() {
+        if grouped && i > 0 && (text.len() - i) % 3 == 0 { out.push_byte(',') }
+        out.push_byte(text.byte(i))
+    }
+}
+
+fn fraction(s: Section, shape: Shape, d: Decimal, signed: bool) -> str {
+    let before = std.bytes.Bytes.new()
+    let between = std.bytes.Bytes.new()
+    let after = std.bytes.Bytes.new()
+    let spec = ""
+    let placed = false
+    for t in s.tokens {
+        if t.slot == .Fraction {
+            spec = t.text.clone()
+        } else if is_placeholder(t.slot) {
+            placed = true
+            between.clear()
+        } else if t.slot == .Literal {
+            if !spec.is_empty() { after.push_str(t.text) } else if placed { between.push_str(t.text) } else { before.push_str(t.text) }
+        }
+    }
+    let out = std.bytes.Bytes.new()
+    if signed && d.digits.len() > 0 { out.push_byte('-') }
+    out.push_str(std.bytes.Bytes.into_str_lossy(move before))
+    let gap = std.bytes.Bytes.into_str_lossy(move between)
+    match exact_ratio(d, spec) {
+        .Some(r) => {
+            if shape.whole == 0 {
+                push_count(mut out, r.whole * r.denominator + r.numerator, false)
+                out.push_byte('/')
+                push_count(mut out, r.denominator, false)
+            } else {
+                let whole = r.whole > 0 || r.numerator == 0
+                if whole { push_count(mut out, r.whole, s.thousands) }
+                if r.numerator > 0 {
+                    if whole { out.push_str(if gap.is_empty() { " " } else { gap.clone() }) }
+                    push_count(mut out, r.numerator, false)
+                    out.push_byte('/')
+                    push_count(mut out, r.denominator, false)
+                }
+            }
+        },
+        .None => out.push_str(general(d)),
+    }
+    out.push_str(std.bytes.Bytes.into_str_lossy(move after))
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+fn push_whole(mut out: std.bytes.Bytes, s: Section, shape: Shape, d: Decimal, least: u64, after: u64) {
     let first = s.tokens.len()
     let i = shape.split
     while i > 0 {
         i -= 1
         if s.tokens[i].slot == .Zero || s.tokens[i].slot == .Hash { first = i }
     }
-    let count = std.num.max(if d.point > 0 { d.point.to_u64() } else { 0 }, shape.least_whole)
+    let count = std.num.max(if d.point > 0 { d.point.to_u64() } else { 0 }, least)
     let backwards: Vec<u8> = []
     let used: u64 = 0
     if shape.whole == 0 {
@@ -495,6 +603,10 @@ fn push_whole(mut out: std.bytes.Bytes, s: Section, shape: Shape, d: Decimal) {
         if slot == .Literal {
             push_reversed(mut backwards, s.tokens[i].text)
         } else if slot == .Zero || slot == .Hash {
+            if used == 0 && after > 0 && backwards_is_open(s, shape, i) {
+                for p in 0..after { backwards.push(d.digit(p.to_i64() - after.to_i64())) }
+                backwards.push('.')
+            }
             let take = if i == first { count - used } else { std.num.min(1, count - used) }
             for _ in 0..take {
                 if s.thousands && used > 0 && used % 3 == 0 { backwards.push(',') }
@@ -510,9 +622,15 @@ fn push_whole(mut out: std.bytes.Bytes, s: Section, shape: Shape, d: Decimal) {
     }
 }
 
-fn number(s: Section, given: Decimal, signed: bool) -> str {
+fn number(s: Section, given: Decimal, signed: bool, forced: bool) -> str {
     let shape = shape_of(s)
     let d = given.duplicate()
+    d.trim()
+    if has_slot(s, .Fraction) {
+        if s.percents > 0 || s.scale > 0 { return "" }
+        d.negative = false
+        return fraction(s, shape, d, signed)
+    }
     let out = std.bytes.Bytes.new()
     if shape.whole + shape.places == 0 {
         d.negative = false
@@ -529,7 +647,8 @@ fn number(s: Section, given: Decimal, signed: bool) -> str {
         return if signed && written { "-$body" } else { body }
     }
     d.negative = false
-    if d.digits.len() > 0 { d.point += 2 * std.num.min(s.percents, 8).to_i64() - 3 * std.num.min(s.scale, 8) }
+    if s.percents > 8 || s.scale > 8 { return "" }
+    if d.digits.len() > 0 { d.point += 2 * s.percents.to_i64() - 3 * s.scale }
     let power: i64 = 0
     let scientific = false
     for t in s.tokens { if t.slot == .Exponent { scientific = true } }
@@ -538,20 +657,13 @@ fn number(s: Section, given: Decimal, signed: bool) -> str {
         let first = d.point - 1
         power = if first >= 0 { first / width * width } else { -((-first + width - 1) / width) * width }
         d.point -= power
-        d.round_to(d.point + shape.places.to_i64())
-        if d.point > width {
-            d.point -= width
-            power += width
-        }
-    } else {
-        d.round_to(d.point + shape.places.to_i64())
     }
     if signed && d.digits.len() > 0 { out.push_byte('-') }
-    push_whole(mut out, s, shape, d)
-    let places: u64 = 0
     let last = d.digits.len().to_i64() - d.point
-    if last > 0 { places = std.num.min(last.to_u64(), shape.places) }
-    places = std.num.max(places, shape.least_places)
+    let places = std.num.max(if last > 0 { last.to_u64() } else { 0 }, shape.least_places)
+    let least = if forced && d.digits.len() == 0 && shape.least_places == 0 { std.num.max(shape.least_whole, 1) } else { shape.least_whole }
+    let pointed = shape.split < s.tokens.len() && s.tokens[shape.split].slot == .Point
+    push_whole(mut out, s, shape, d, least, if pointed { 0 } else { places })
     for i in shape.split..s.tokens.len() {
         match s.tokens[i].slot {
             .Point => {
@@ -608,21 +720,22 @@ fn NumberFormat.choose_by_sign(f: NumberFormat, d: Decimal) -> Choice {
     Choice { section, minus: d.negative && (section == 0 || words_of(f.sections[section]) == words_of(f.sections[0])) }
 }
 
-pub fn NumberFormat.show(f: NumberFormat, d: Decimal, from_1904: bool) -> str {
+pub fn NumberFormat.show(f: NumberFormat, given: Decimal, from_1904: bool) -> str {
+    let d = given.duplicate()
+    d.round_to(std.num.max(MOST_DIGITS.to_i64(), d.point))
     let conditional = false
     for s in f.sections { if s.condition is .Some(_) { conditional = true } }
     let choice = if conditional {
-        let .Some(found) = f.choose_by_condition(d) else { return general(d) }
+        let .Some(found) = f.choose_by_condition(d) else { return general(given) }
         found
     } else {
         f.choose_by_sign(d)
     }
     let section = choice.section
-    if d.negative && f.sections.len() > 1 && f.sections[section].kind == .Number && f.sections[section].tokens.len() == 0 { return "" }
     let shown = match f.sections[section].kind {
-        .General => general(d),
-        .Number => number(f.sections[section], d, choice.minus),
-        _ => moment(d, f.sections[section].kind, from_1904) ?? general(d),
+        .General => general(given),
+        .Number => number(f.sections[section], d, choice.minus, conditional || section != 2),
+        _ => moment(given, f.sections[section].kind, from_1904) ?? general(given),
     }
-    if shown.is_empty() { general(d) } else { shown }
+    if shown.trim().is_empty() { general(given) } else { shown }
 }
