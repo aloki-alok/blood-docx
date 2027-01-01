@@ -140,9 +140,14 @@ enum Slot { Literal, Zero, Hash, Point, Exponent, General }
 struct Token { slot: Slot, text: str }
 
 @derive(Eq, Copy, Show)
+enum Compare { Less, LessOrEqual, Greater, GreaterOrEqual, Equal, NotEqual }
+
+struct Condition { compare: Compare, bound: Decimal }
+
+@derive(Eq, Copy, Show)
 enum Shows { General, Number, Date, Time, DateTime, Elapsed }
 
-struct Section { kind: Shows, tokens: Vec<Token>, percents: u64, thousands: bool, scale: i64, sign_of_exponent: bool }
+struct Section { kind: Shows, tokens: Vec<Token>, percents: u64, thousands: bool, scale: i64, sign_of_exponent: bool, condition: Option<Condition> }
 
 pub struct NumberFormat { sections: Vec<Section> }
 
@@ -187,8 +192,58 @@ fn literal(mut tokens: Vec<Token>, text: [u8]) {
     if text.len() > 0 { tokens.push(Token { slot: .Literal, text: std.text.from_utf8_lossy(text) }) }
 }
 
+fn read_condition(text: [u8]) -> Option<Condition> {
+    let second = if text.len() > 1 { text[1] } else { 0 }
+    let (compare, size): (Compare, u64) = match text[0] {
+        '<' => if second == '=' { (.LessOrEqual, 2) } else if second == '>' { (.NotEqual, 2) } else { (.Less, 1) },
+        '>' => if second == '=' { (.GreaterOrEqual, 2) } else { (.Greater, 1) },
+        _ => (.Equal, 1),
+    }
+    let .Some(bound) = read_decimal(std.text.from_utf8_lossy(text[size..text.len()]).trim()) else { return .None }
+    .Some(Condition { compare, bound })
+}
+
+fn sign_of(d: Decimal) -> i64 { if d.digits.len() == 0 { 0 } else if d.negative { -1 } else { 1 } }
+
+fn magnitude_order(a: Decimal, b: Decimal) -> i64 {
+    if a.point != b.point { return if a.point < b.point { -1 } else { 1 } }
+    for i in 0..std.num.max(a.digits.len(), b.digits.len()) {
+        let x = if i < a.digits.len() { a.digits[i] } else { '0' }
+        let y = if i < b.digits.len() { b.digits[i] } else { '0' }
+        if x != y { return if x < y { -1 } else { 1 } }
+    }
+    0
+}
+
+fn order(a: Decimal, b: Decimal) -> i64 {
+    let sign = sign_of(a)
+    if sign != sign_of(b) { return if sign < sign_of(b) { -1 } else { 1 } }
+    if sign == 0 { 0 } else { sign * magnitude_order(a, b) }
+}
+
+fn Condition.holds(c: Condition, d: Decimal) -> bool {
+    let found = order(d, c.bound)
+    match c.compare {
+        .Less => found < 0,
+        .LessOrEqual => found <= 0,
+        .Greater => found > 0,
+        .GreaterOrEqual => found >= 0,
+        .Equal => found == 0,
+        .NotEqual => found != 0,
+    }
+}
+
+fn Condition.only_negatives(c: Condition) -> bool {
+    let sign = sign_of(c.bound)
+    match c.compare {
+        .Less => sign <= 0,
+        .LessOrEqual | .Equal => sign < 0,
+        _ => false,
+    }
+}
+
 fn read_section(code: [u8], from: u64) -> (Section, u64) {
-    let s = Section { kind: .Number, tokens: [], percents: 0, thousands: false, scale: 0, sign_of_exponent: false }
+    let s = Section { kind: .Number, tokens: [], percents: 0, thousands: false, scale: 0, sign_of_exponent: false, condition: .None }
     let l = Letters { year_or_day: false, month: false, clock: false, elapsed: false }
     let digits = false
     let commas: i64 = 0
@@ -212,6 +267,8 @@ fn read_section(code: [u8], from: u64) -> (Section, u64) {
                 let end = next + 1
                 while end < close && code[end] != '-' { end += 1 }
                 literal(mut s.tokens, code[next + 1..end])
+            } else if next < close && (code[next] == '<' || code[next] == '>' || code[next] == '=') {
+                s.condition = read_condition(code[next..close])
             } else if next < close && (lower(code[next]) == 'h' || lower(code[next]) == 'm' || lower(code[next]) == 's') {
                 l.elapsed = true
             }
@@ -254,7 +311,7 @@ fn read_section(code: [u8], from: u64) -> (Section, u64) {
         } else if b == '/' && digits {
             s.tokens.clear()
             s.tokens.push(Token { slot: .General, text: "" })
-            return (Section { kind: .General, tokens: move s.tokens, percents: 0, thousands: false, scale: 0, sign_of_exponent: false }, find_from(code, at, ';'))
+            return (Section { kind: .General, tokens: move s.tokens, percents: 0, thousands: false, scale: 0, sign_of_exponent: false, condition: std.mem.take(mut s.condition) }, find_from(code, at, ';'))
         } else {
             next = character_end(code, at)
             literal(mut s.tokens, code[at..next])
@@ -478,13 +535,56 @@ fn number(s: Section, given: Decimal, signed: bool) -> str {
     std.bytes.Bytes.into_str_lossy(move out)
 }
 
-pub fn NumberFormat.show(f: NumberFormat, d: Decimal, from_1904: bool) -> str {
+fn words_of(s: Section) -> str {
+    let out = std.bytes.Bytes.new()
+    for t in s.tokens {
+        if t.slot == .Literal { for i in 0..t.text.len() { if t.text.byte(i) != ' ' { out.push_byte(t.text.byte(i)) } } }
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+struct Choice { section: u64, minus: bool }
+
+fn NumberFormat.choose_by_condition(f: NumberFormat, d: Decimal) -> Option<Choice> {
+    let plain: Option<u64> = .None
+    let other: u64 = 0
+    let found: Option<u64> = .None
+    for i in 0..f.sections.len() {
+        if f.sections[i].condition is .Some(c) {
+            if found is .None && c.holds(d) { found = .Some(i) }
+        } else if plain is .None {
+            plain = .Some(i)
+        }
+    }
+    if found is .Some(at) {
+        other = plain ?? if at == 0 && f.sections.len() > 1 { 1 } else { 0 }
+        let implied = if f.sections[at].condition is .Some(c) { c.only_negatives() && words_of(f.sections[at]) != words_of(f.sections[other]) } else { false }
+        return .Some(Choice { section: at, minus: d.negative && !implied })
+    }
+    let .Some(at) = plain else { return .None }
+    .Some(Choice { section: at, minus: d.negative })
+}
+
+fn NumberFormat.choose_by_sign(f: NumberFormat, d: Decimal) -> Choice {
     let zero = d.digits.len() == 0
-    let pick: u64 = if d.negative && f.sections.len() > 1 { 1 } else if zero && f.sections.len() > 2 { 2 } else { 0 }
-    let shown = match f.sections[pick].kind {
+    let section: u64 = if d.negative && f.sections.len() > 1 { 1 } else if zero && f.sections.len() > 2 { 2 } else { 0 }
+    Choice { section, minus: d.negative && (section == 0 || words_of(f.sections[section]) == words_of(f.sections[0])) }
+}
+
+pub fn NumberFormat.show(f: NumberFormat, d: Decimal, from_1904: bool) -> str {
+    let conditional = false
+    for s in f.sections { if s.condition is .Some(_) { conditional = true } }
+    let choice = if conditional {
+        let .Some(found) = f.choose_by_condition(d) else { return general(d) }
+        found
+    } else {
+        f.choose_by_sign(d)
+    }
+    let section = choice.section
+    let shown = match f.sections[section].kind {
         .General => general(d),
-        .Number => number(f.sections[pick], d, d.negative && pick == 0),
-        _ => moment(d, f.sections[pick].kind, from_1904) ?? general(d),
+        .Number => number(f.sections[section], d, choice.minus),
+        _ => moment(d, f.sections[section].kind, from_1904) ?? general(d),
     }
     if shown.is_empty() { general(d) } else { shown }
 }

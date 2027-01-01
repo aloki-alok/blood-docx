@@ -140,3 +140,18 @@ test("a macro sheet's cells are read like any other sheet's", async () => {
   const parts = { "xl/worksheets/sheet1.xml": '<xm:macrosheet xmlns:xm="urn:x"><sheetData><row><c t="str"><v>HALT()</v></c></row></sheetData></xm:macrosheet>' };
   assert.equal(await markdown(xlsx([{ name: "Macro" }], { parts })), "## Macro\n| HALT() |\n| --- |");
 });
+
+test("a condition in a number format picks its section", () => shows([
+  ['[>=1000000]0.0,,"M";[>=1000]0.0,"K";0', "500", "500"],
+  ['[>=1000000]0.0,,"M";[>=1000]0.0,"K";0', "2500", "2.5K"],
+  ['[>=1000000]0.0,,"M";[>=1000]0.0,"K";0', "3400000", "3.4M"],
+  ['[>=1000000]0.0,,"M";[>=1000]0.0,"K";0', "-7", "-7"],
+  ['[>100]"big";"small"', "5", "small"],
+  ['[>100]"big";"small"', "101", "big"],
+  ['[<=9999999]###-####;(###) ###-####', "5551234", "555-1234"],
+  ['[<=9999999]###-####;(###) ###-####', "5551234567", "(555) 123-4567"],
+  ['[Red][<0]"loss "0;[Blue]0', "-5", "loss 5"],
+  ['[<100]0;0.0', "-5", "-5"],
+  ['[=1]"one";[=2]"two";General', "2", "two"],
+  ['[<>0]0.0;"nil"', "0", "nil"],
+]));
