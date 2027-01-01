@@ -9,7 +9,7 @@ If you use [mammoth](https://github.com/mwilliamson/mammoth.js) in Node.js, chan
 ```js
 const mammoth = require("blood-docx");
 
-const { value } = await mammoth.convertToHtml({ path: "report.docx" });
+mammoth.convertToHtml({ path: "report.docx" }).then(({ value }) => console.log(value));
 ```
 
 Style maps, image converters, warnings and options work the same way. In Python, `blood_docx.convert_to_html` replaces `mammoth.convert_to_html`.

@@ -34,7 +34,7 @@ print(result.value)
 ```
 
 ```js
-const { convertToMarkdown, convertToHtml } = require("blood-docx");
+import { convertToMarkdown, convertToHtml } from "blood-docx";
 
 const { value, messages } = await convertToMarkdown({ path: "report.docx" });
 ```
@@ -103,7 +103,7 @@ Python 3.13 on an Apple M5. The middle result of 15 to 200 runs, each tool alone
 | Medium, 30 KB | 3.9 ms | 7.0 ms | 882 ms |
 | With pictures, 181 KB | 0.96 ms | 2.3 ms | 154 ms |
 
-The medium file is one long document full of tables, which is why markitdown is so slow on it. Over all 1,787 files that both read, the middle result is 66x to 77x, depending on how busy the machine is. Kreuzberg's Markdown is a little different from ours, so that race is not for identical output. markitdown and Kreuzberg read many other formats, such as PDF and Excel. We read Word only.
+The medium file is one long document full of tables, which is why markitdown is so slow on it. Over all 1,787 files that both read, the middle result is 66x to 79x, depending on how busy the machine is. Kreuzberg's Markdown is a little different from ours, so that race is not for identical output. markitdown and Kreuzberg read many other formats, such as PDF and Excel. We read Word only.
 
 Python threads run side by side, because the engine works outside the interpreter lock: 4 threads give about 3.5 times the work on the medium file.
 
@@ -163,4 +163,4 @@ The conversion rules, the built-in style map and the warning texts follow mammot
 
 ## Licence
 
-MIT. The licences of mammoth and of the Blood runtime are in [`licenses`](licenses). This project is not affiliated with Anomaly, who make Blood, or with Microsoft.
+MIT. The licences of mammoth, dingbat-to-unicode and the Blood runtime are in [`licenses`](licenses). This project is not affiliated with Anomaly, who make Blood, or with Microsoft.

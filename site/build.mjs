@@ -69,8 +69,7 @@ fs.copyFileSync(path.join(here, "../npm/wasm-inline.js"), path.join(out, "engine
 const file = sampleFile();
 write("supply-agreement.docx", file);
 const markdown = (await convertToMarkdown({ buffer: file })).value;
-const equation = '<p><math display="block"><mi>A</mi><mo>=</mo><mi>P</mi><msup><mrow><mo>(</mo><mn>1</mn><mo>+</mo><mfrac><mi>r</mi><mn>12</mn></mfrac><mo>)</mo></mrow><mi>n</mi></msup></math></p>';
-const page = `${(await convertToHtml({ buffer: file })).value}${equation}`;
+const page = (await convertToHtml({ buffer: file })).value;
 const paper = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="paper.css"><body>${page}`;
 const home = fs.readFileSync(path.join(here, "home.html"), "utf8").replace("{{markdown}}", () => escape(markdown)).replace("{{paper}}", () => escape(paper));
 write("index.html", layout({ slug: "", up: "", title: "blood-docx: convert Word to Markdown and HTML", description: "Turn a Word file into clean Markdown or HTML in your browser, in Python, in Node.js or on the command line. The file never leaves your computer.", content: home, script: '<script src="app.js" defer></script>\n' }));

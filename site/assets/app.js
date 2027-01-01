@@ -1,7 +1,7 @@
 "use strict";
 const at = (id) => document.getElementById(id);
 const results = { markdown: at("result").textContent, html: null };
-let kind = "markdown", engine = null;
+let kind = "markdown", engine = null, latest = 0, busy = false;
 
 function loadScript(src, modules) {
   return new Promise((resolve, reject) => {
@@ -28,28 +28,34 @@ function loadEngine() {
 }
 
 function show() {
-  at("result").firstElementChild.textContent = results[kind];
+  at("result").firstElementChild.textContent = results[kind] ?? "";
   for (const button of document.querySelectorAll("[data-kind]")) button.setAttribute("aria-pressed", String(button.dataset.kind === kind));
 }
 
-async function convert(name, buffer) {
+async function convert(name, read) {
+  const turn = ++latest;
+  busy = true;
   at("status").textContent = `Converting ${name}`;
   try {
     const { convertToMarkdown, convertToHtml } = await loadEngine();
-    await convertToMarkdown({ arrayBuffer: buffer });
+    const buffer = await read();
+    if (turn !== latest) return;
     const started = performance.now();
     const markdown = (await convertToMarkdown({ arrayBuffer: buffer })).value;
     const took = performance.now() - started;
-    const html = await convertToHtml({ arrayBuffer: buffer });
+    const html = await convertToHtml({ arrayBuffer: buffer }, { includeEmbeddedStyleMap: false });
+    if (turn !== latest) return;
     results.markdown = markdown || "This file has no text.";
     results.html = html.value;
     at("left").textContent = name;
     at("paper").srcdoc = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="paper.css"><body>${html.value}`;
     show();
     const equations = html.messages.some(({ message }) => message.includes("oMath")) ? " The equations are in the Markdown, not in the page view." : "";
-    at("status").textContent = `Converted ${name} in ${took < 1 ? "under 1" : took.toFixed(took < 10 ? 1 : 0)} ms on your computer.${equations}`;
+    at("status").textContent = `Converted ${name} to Markdown in ${took < 1 ? "under 1" : took.toFixed(took < 10 ? 1 : 0)} ms on your computer.${equations}`;
   } catch (error) {
-    at("status").textContent = `${name} could not be converted. ${error.message}`;
+    if (turn === latest) at("status").textContent = `${name} could not be converted. ${error.message}`;
+  } finally {
+    if (turn === latest) busy = false;
   }
 }
 
@@ -59,14 +65,14 @@ async function take(file) {
     at("status").textContent = `${file.name} is not a .docx file. In Word, save it as a Word document (.docx) and try again.`;
     return;
   }
-  await convert(file.name, await file.arrayBuffer());
+  await convert(file.name, () => file.arrayBuffer());
 }
 
 at("file").addEventListener("change", (event) => { take(event.target.files[0]); event.target.value = ""; });
 for (const button of document.querySelectorAll("[data-kind]")) button.addEventListener("click", async () => {
   kind = button.dataset.kind;
-  if (results[kind] === null) await convert("supply-agreement.docx", await (await fetch("supply-agreement.docx")).arrayBuffer());
   show();
+  if (results.html === null && !busy) await convert("supply-agreement.docx", async () => (await fetch("supply-agreement.docx")).arrayBuffer());
 });
 let copied;
 at("copy").addEventListener("click", async () => {

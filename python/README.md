@@ -15,7 +15,7 @@ print(blood_docx.convert_to_html("report.docx").value)
 
 - The Markdown has markitdown's layout, about 65 times faster. It keeps the spaces between words that markitdown drops, and turns equations into LaTeX.
 - The HTML is the same as mammoth's, about 24 times faster. `convert_to_html`, `extract_raw_text`, `read_embedded_style_map` and `images.img_element` work the same way. `transform_document` and `embed_style_map` are not supported.
-- On macOS 15 and later and on Linux it runs native code, and threads run side by side. On Windows it runs WebAssembly. On other systems, install `blood-docx[wasm]`.
+- On macOS 15 and later, and on Linux with glibc 2.28 and later, it runs native code, and threads run side by side. On Windows it runs WebAssembly. On other systems, install `blood-docx[wasm]`.
 - If a process forks during a conversion, the fork waits until the conversion ends. The WebAssembly engine does not support forks.
 - The HTML is not sanitized. If strangers upload the files, run it through a sanitizer.
 

@@ -47,7 +47,7 @@ You can pass a path, bytes or an open file.
 | `extract_raw_text(file)` | Plain text |
 | `read_embedded_style_map(file)` | The style map stored in the file, or `None` |
 
-A file that can't be read raises `blood_docx.ConversionError`.
+A file that isn't a valid Word file raises `blood_docx.ConversionError`. A path that doesn't exist raises `FileNotFoundError`.
 
 ## In Node.js
 
@@ -56,12 +56,12 @@ npm install blood-docx
 ```
 
 ```js
-const { convertToMarkdown } = require("blood-docx");
+import { convertToMarkdown } from "blood-docx";
 
 const { value, messages } = await convertToMarkdown({ path: "report.docx" });
 ```
 
-`{ buffer }` works too. The functions are `convertToMarkdown`, `convertToHtml`, `extractRawText` and `readEmbeddedStyleMap`.
+`{ buffer }` works too, and so does `require("blood-docx")`. The functions are `convertToMarkdown`, `convertToHtml`, `extractRawText` and `readEmbeddedStyleMap`.
 
 ## In the browser
 
@@ -87,10 +87,10 @@ In Python, pass `style_map` as text with one rule per line.
 
 ## Handle pictures yourself
 
-Pictures go into the HTML as data URIs. To store them somewhere else, pass a converter:
+Pictures go into the HTML as data URIs. To store them somewhere else, pass a converter. `save` is your own function: it stores the bytes and returns the address.
 
 ```js
-const { convertToHtml, images } = require("blood-docx");
+import { convertToHtml, images } from "blood-docx";
 
 await convertToHtml({ path: "report.docx" }, {
   convertImage: images.imgElement(async (image) => ({ src: await save(await image.readAsBuffer()) })),
@@ -118,4 +118,4 @@ A file is refused with an error when:
 | Python on Windows | WebAssembly |
 | Node.js 20 or later, and browsers | WebAssembly |
 
-On other systems, install `blood-docx[wasm]`. If a Python process forks during a conversion, the fork waits until the conversion ends. The WebAssembly engine in Python does not support forks.
+On other systems, such as Alpine Linux or macOS 14, install `blood-docx[wasm]`. To run it there without installing, use `uvx --from "blood-docx[wasm]" blood-docx report.docx`. If a Python process forks during a conversion, the fork waits until the conversion ends. The WebAssembly engine in Python does not support forks.

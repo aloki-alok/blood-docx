@@ -17,4 +17,5 @@ blood-docx turns Word files into Markdown and HTML. The engine is written in Blo
 
 - The HTML must match mammoth for JavaScript. The Markdown follows markitdown's layout, and never drops text to match it.
 - Every loop over a document must stay linear. `tools/hostile.cjs` holds the files that try to break this.
+- If one part of a release fails, re-run only the failed jobs, so every registry gets the files from the same build. A full re-run stops when the version is already published.
 - Write no comments in code. Put the reason in a name, a test or the commit message.

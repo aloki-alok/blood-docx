@@ -19,16 +19,17 @@ def main() -> int:
     options = parser.parse_args()
     try:
         result = _WRITERS[options.kind](sys.stdin.buffer if options.file == "-" else options.file)
-    except (ConversionError, OSError) as error:
+        for message in result.messages:
+            print(f"{message.type}: {message.message}", file=sys.stderr)
+        text = result.value.encode()
+        if options.output:
+            options.output.write_bytes(text)
+        else:
+            sys.stdout.buffer.write(text)
+            sys.stdout.buffer.flush()
+    except (ConversionError, ImportError, OSError) as error:
         print(error, file=sys.stderr)
         return 1
-    for message in result.messages:
-        print(f"{message.type}: {message.message}", file=sys.stderr)
-    text = result.value.encode()
-    if options.output:
-        options.output.write_bytes(text)
-    else:
-        sys.stdout.buffer.write(text)
     return 0
 
 

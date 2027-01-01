@@ -7,7 +7,7 @@ npx blood-docx report.docx > report.md
 ```
 
 ```js
-const { convertToMarkdown, convertToHtml } = require("blood-docx");
+import { convertToMarkdown, convertToHtml } from "blood-docx";
 
 const { value, messages } = await convertToMarkdown({ path: "report.docx" });
 ```

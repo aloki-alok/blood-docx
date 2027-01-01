@@ -46,8 +46,7 @@ jobs:
         run: |
           (cd files && sha256sum * > SHA256SUMS)
           awk '/^## /{n++; next} n==1' CHANGELOG.md > notes.md
-          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md
-          gh release upload "$GITHUB_REF_NAME" files/* --clobber
+          gh release create "$GITHUB_REF_NAME" files/* --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md
 
   pypi:
     name: PyPI
@@ -63,8 +62,6 @@ jobs:
           merge-multiple: true
           path: dist
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
-        with:
-          skip-existing: true
 
   npm:
     name: npm

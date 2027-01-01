@@ -41,3 +41,10 @@ test("a missing or broken file is an error with no stack trace", () => {
     assert.notEqual(stderr.trim(), "");
   }
 });
+
+test("a missing output name or two formats are refused before anything is written", () => {
+  for (const args of [[input, "-o"], ["--html", "--text", input]]) {
+    const { status, stdout } = run(args);
+    assert.deepEqual({ status, stdout }, { status: 1, stdout: "" });
+  }
+});
