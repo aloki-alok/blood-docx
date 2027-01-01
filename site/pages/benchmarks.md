@@ -41,6 +41,6 @@ Compiled code without a garbage collector gives the rest. So "faster than mammot
 
 ## Where another tool wins
 
-- **Download size in the browser.** We need 172 KB gzipped, and mammoth 100 KB.
+- **Download size in the browser.** We need 192 KB gzipped, and mammoth 100 KB.
 - **Other file types.** We read .docx only.
 - **Python on Windows.** It runs WebAssembly there. The middle result is still about 10 times faster than mammoth, but on some files the first call is slower.

@@ -71,7 +71,7 @@ Use the same npm package with your bundler, and pass the file's bytes:
 const { value } = await convertToMarkdown({ arrayBuffer: await file.arrayBuffer() });
 ```
 
-The download is 172 KB gzipped. It needs Chrome 103, Firefox 113, Safari 16.4 or newer.
+The download is 192 KB gzipped. It needs Chrome 103, Firefox 113, Safari 16.4 or newer.
 
 ## Change how styles are mapped
 
