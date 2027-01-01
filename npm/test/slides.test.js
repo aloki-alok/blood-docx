@@ -97,3 +97,38 @@ test("a chart, a diagram and notes used by two slides are read on both", async (
   assert.match(slide[0], /\* plan/);
   assert.match(slide[0], /say hello/);
 });
+
+const series = (name, tags, x, y) => `<c:ser><c:tx><c:v>${name}</c:v></c:tx>${x ? `<c:${tags[0]}><c:numLit>${points(x)}</c:numLit></c:${tags[0]}>` : ""}<c:${tags[1]}><c:numLit>${points(y)}</c:numLit></c:${tags[1]}></c:ser>`;
+const charted = (kind, ...all) => markdown(pptx([{ shapes: frame('<c:chart xmlns:c="urn:c" r:id="c"/>'), links: [["c", "chart", "../charts/chart1.xml"]] }], {
+  parts: { "ppt/charts/chart1.xml": `<c:chartSpace xmlns:c="urn:c"><c:chart><c:plotArea><c:${kind}>${all.join("")}</c:${kind}></c:plotArea></c:chart></c:chartSpace>` },
+}));
+const expected = (...rows) => ["<!-- Slide number: 1 -->", "### Chart", ...rows.map((r) => `| ${r.join(" | ")} |`)].join("\n").replace(/(### Chart\n[^\n]*)/, (head) => `${head}\n|${" --- |".repeat(rows[0].length)}`);
+const XY = ["xVal", "yVal"], CATEGORIES = ["cat", "val"];
+
+for (const kind of ["scatterChart", "bubbleChart"]) {
+  test(`every x in a ${kind} stays with its own y`, async () => {
+    const value = await charted(kind, series("A", XY, [1, 2], [10, 20]), series("B", XY, [100, 200], [7, 8]));
+    assert.equal(value, expected(["Category", "Series", "Value"], ["1", "A", "10"], ["2", "A", "20"], ["100", "B", "7"], ["200", "B", "8"]));
+  });
+}
+
+test("a scatter series with no x of its own does not borrow another's", async () => {
+  const value = await charted("scatterChart", series("A", XY, [1, 2], [10, 20]), series("B", XY, null, [7, 8]));
+  assert.equal(value, expected(["Category", "Series", "Value"], ["1", "A", "10"], ["2", "A", "20"], ["", "B", "7"], ["", "B", "8"]));
+});
+
+test("an x with no y is still shown when the series differ", async () => {
+  const value = await charted("scatterChart", series("A", XY, [1, 2], [10]), series("B", XY, [100], [7]));
+  assert.equal(value, expected(["Category", "Series", "Value"], ["1", "A", "10"], ["2", "A", ""], ["100", "B", "7"]));
+});
+
+test("bar series with different categories each keep their own", async () => {
+  const value = await charted("barChart", series("A", CATEGORIES, ["East"], [1]), series("B", CATEGORIES, ["North"], [2]));
+  assert.equal(value, expected(["Category", "Series", "Value"], ["East", "A", "1"], ["North", "B", "2"]));
+});
+
+test("series that share their categories stay side by side", async () => {
+  const shared = expected(["Category", "A", "B"], ["1", "10", "7"], ["2", "20", "8"]);
+  assert.equal(await charted("scatterChart", series("A", XY, [1, 2], [10, 20]), series("B", XY, [1, 2], [7, 8])), shared);
+  assert.equal(await charted("barChart", series("A", CATEGORIES, [1, 2], [10, 20]), series("B", CATEGORIES, null, [7, 8])), shared);
+});

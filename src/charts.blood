@@ -11,7 +11,7 @@ fn label(move text: str) -> str {
 
 struct Point { index: u64, value: str }
 
-struct Series { name: str, categories: Vec<Point>, values: Vec<Point> }
+struct Series { name: str, categories: Vec<Point>, values: Vec<Point>, paired: bool }
 
 struct Entry { column: u64, point: u64 }
 
@@ -20,6 +20,7 @@ pub struct Chart {
     priv title: str
     priv series: Vec<Series>
     priv long: bool
+    priv mixed: bool
     priv filled: Vec<u64>
     priv categories: Map<u64, str>
     priv indexes: Vec<u64>
@@ -78,11 +79,12 @@ fn read_label(mut r: Reader) -> str fails { xml.Error } {
 }
 
 fn read_series(mut r: Reader, from_1904: bool, limit: u64) -> Series fails { xml.Error } {
-    let s = Series { name: "", categories: [], values: [] }
+    let s = Series { name: "", categories: [], values: [], paired: false }
     while r.child()? is .Some(e) {
         if r.is(e, "tx") {
             s.name = label(read_label(mut r)?)
         } else if r.is(e, "cat") || r.is(e, "xVal") {
+            s.paired = r.is(e, "xVal")
             read_points(mut r, from_1904, limit, mut s.categories)?
         } else if r.is(e, "val") || r.is(e, "yVal") {
             read_points(mut r, from_1904, limit, mut s.values)?
@@ -93,6 +95,61 @@ fn read_series(mut r: Reader, from_1904: bool, limit: u64) -> Series fails { xml
     move s
 }
 
+fn differ(series: Vec<Series>, shared: Map<u64, str>) -> bool {
+    let paired = false
+    for s in series { if s.paired { paired = true } }
+    for i in 0..series.len() {
+        let own: Set<u64> = Set.new()
+        for p in series[i].categories {
+            if p.value.is_empty() { continue }
+            if shared.get_view(p.index) is .Some(first) { if first != p.value { return true } }
+            own.insert(p.index)
+        }
+        if !paired { continue }
+        for p in series[i].values {
+            if shared.contains(p.index) && !own.contains(p.index) { return true }
+        }
+    }
+    false
+}
+
+fn write_own(mut w: Writer, c: Chart) {
+    let paired = false
+    for s in c.series { if s.paired { paired = true } }
+    for i in 0..c.series.len() {
+        let categories: Map<u64, u64> = Map.new()
+        let values: Map<u64, u64> = Map.new()
+        let indexes: Vec<u64> = []
+        for at in 0..c.series[i].categories.len() {
+            let index = c.series[i].categories[at].index
+            if !categories.contains(index) {
+                categories.insert(index, at)
+                indexes.push(index)
+            }
+        }
+        for at in 0..c.series[i].values.len() {
+            let index = c.series[i].values[at].index
+            if !values.contains(index) {
+                values.insert(index, at)
+                if !categories.contains(index) { indexes.push(index) }
+            }
+        }
+        indexes.sort()
+        for index in indexes {
+            if w.overflow { return }
+            w.row()
+            if categories.lookup(index) is .Some(at) {
+                w.cell(c.series[i].categories[at].value)
+            } else {
+                if paired { w.cell("") } else { w.cell(c.category(index)) }
+            }
+            w.cell(c.series[i].name)
+            if values.lookup(index) is .Some(at) { w.cell(c.series[i].values[at].value) } else { w.cell("") }
+            w.end_row()
+        }
+    }
+}
+
 fn lay_out(move title: str, move series: Vec<Series>, held: u64) -> Chart {
     let all: Vec<u64> = []
     let points: u64 = 0
@@ -101,7 +158,7 @@ fn lay_out(move title: str, move series: Vec<Series>, held: u64) -> Chart {
     for i in 0..series.len() {
         for p in series[i].categories {
             all.push(p.index)
-            if !categories.contains(p.index) { categories.insert(p.index, p.value.clone()) }
+            if !p.value.is_empty() && !categories.contains(p.index) { categories.insert(p.index, p.value.clone()) }
         }
         for p in series[i].values { all.push(p.index) }
         points += series[i].values.len() + 1
@@ -116,7 +173,8 @@ fn lay_out(move title: str, move series: Vec<Series>, held: u64) -> Chart {
             indexes.push(index)
         }
     }
-    let long = series.len() * indexes.len() > points * CELLS_PER_POINT + FREE_POINTS
+    let mixed = differ(series, categories)
+    let long = mixed || series.len() * indexes.len() > points * CELLS_PER_POINT + FREE_POINTS
     let rows: Vec<Vec<Entry>> = []
     if !long {
         for _ in indexes { rows.push([]) }
@@ -126,7 +184,7 @@ fn lay_out(move title: str, move series: Vec<Series>, held: u64) -> Chart {
             }
         }
     }
-    Chart { held, title: move title, series: move series, long, filled: move filled, categories: move categories, indexes: move indexes, rows: move rows }
+    Chart { held, title: move title, series: move series, long, mixed, filled: move filled, categories: move categories, indexes: move indexes, rows: move rows }
 }
 
 fn Chart.category(c: Chart, index: u64) -> view str {
@@ -176,7 +234,7 @@ pub fn write_chart(mut w: Writer, c: Chart) {
         for s in c.series { w.cell(s.name) }
     }
     w.end_row()
-    if c.long { write_long(mut w, c) } else { write_wide(mut w, c) }
+    if c.mixed { write_own(mut w, c) } else if c.long { write_long(mut w, c) } else { write_wide(mut w, c) }
     w.end_table()
 }
 
