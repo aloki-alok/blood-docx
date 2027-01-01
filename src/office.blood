@@ -36,12 +36,13 @@ pub fn convert_office(move archive: zip.Archive, found: Found, options: Options)
     let format = if options.raw_text { Format.Text } else if options.markdown { Format.Markdown } else { Format.Html }
     let w = Writer.new(format)
     let package = Package { archive: move archive, spent: 0 }
+    let messages: Vec<Message> = []
     match found.kind {
-        .Sheets => write_sheets(mut package, found.main, mut w)?,
+        .Sheets => write_sheets(mut package, found.main, mut messages, mut w)?,
         .Slides => write_slides(move package, found.main, mut w)?,
     }
     if w.overflow { fail NotWord.TooLarge }
-    Output { html: Writer.finish(move w), messages: [], pictures: [] }
+    Output { html: Writer.finish(move w), messages: move messages, pictures: [] }
 }
 
 pub fn resolve_target(base: str, target: str) -> str {

@@ -153,16 +153,18 @@ fn shown_value(book: Book, kind: str, style: u64, move saved: str) -> str {
     }
 }
 
-fn read_cell(book: Book, mut r: Reader, e: xml.Token) -> Value fails { xml.Error } {
+fn read_cell(book: Book, mut r: Reader, e: xml.Token, mut unshown: u64) -> Value fails { xml.Error } {
     let kind = r.attr(e, "t") ?? "n"
     let style = small_number(r.attr(e, "s") ?? "0", 0)
     let saved: Option<str> = .None
     let formula = ""
     let inline = ""
+    let shared = false
     while r.child()? is .Some(part) {
         if r.is(part, "v") {
             saved = .Some(r.text()?)
         } else if r.is(part, "f") {
+            shared = (r.attr(part, "t") ?? "") == "shared"
             formula = r.text()?
         } else if r.is(part, "is") {
             inline = rich_text(mut r)?
@@ -176,6 +178,7 @@ fn read_cell(book: Book, mut r: Reader, e: xml.Token) -> Value fails { xml.Error
         .None => true,
     }
     if unsaved && !formula.is_empty() { return Value.Own { text: "=$formula" } }
+    if unsaved && shared { unshown += 1 }
     let .Some(text) = saved else { return Value.Own { text: "" } }
     if kind == "s" {
         let index = std.num.parse_u64(text.trim()) ?? book.strings.len()
@@ -192,7 +195,7 @@ fn text_of_value(book: Book, cell: Filled) -> view str {
     }
 }
 
-fn read_cells(book: Book, mut r: Reader, mut w: Writer) -> Vec<Filled> fails { xml.Error } {
+fn read_cells(book: Book, mut r: Reader, mut unshown: u64, mut w: Writer) -> Vec<Filled> fails { xml.Error } {
     let cells: Vec<Filled> = []
     let held: u64 = 0
     let row: u64 = 0
@@ -205,7 +208,7 @@ fn read_cells(book: Book, mut r: Reader, mut w: Writer) -> Vec<Filled> fails { x
             let next = Place { row, column: column + 1 }
             let place = place_of(r.attr(e, "r") ?? "", next)
             column = place.column
-            let value = read_cell(book, mut r, e)?
+            let value = read_cell(book, mut r, e, mut unshown)?
             if place.row > LAST_ROW || place.column > LAST_COLUMN { continue }
             let cell = Filled { row: place.row, column: place.column, value: move value }
             if text_of_value(book, cell).is_empty() { continue }
@@ -333,16 +336,24 @@ fn write_addresses(book: Book, cells: Vec<Filled>, order: Vec<u64>, mut w: Write
     w.end_table()
 }
 
-fn write_sheet(book: Book, name: str, raw: [u8], mut w: Writer) fails { xml.Error } {
-    if raw.len() == 0 { return }
+fn warn(mut messages: Vec<Message>, move text: str) { messages.push(Message { failed: false, text }) }
+
+fn write_sheet(book: Book, name: str, raw: [u8], mut messages: Vec<Message>, mut w: Writer) fails { xml.Error } {
+    if raw.len() == 0 {
+        w.heading(2, [Span { text: name.clone(), href: "" }])
+        warn(mut messages, "Sheet \"$name\" has no content in the file")
+        return
+    }
     let r = Reader.open(raw)
     let .Some(root) = r.child()? else { return }
     if !r.is(root, "worksheet") && !r.is(root, "macrosheet") { return }
     let cells: Vec<Filled> = []
+    let unshown: u64 = 0
     while r.child()? is .Some(section) {
-        if r.is(section, "sheetData") { cells = read_cells(book, mut r, mut w)? } else { r.skip()? }
+        if r.is(section, "sheetData") { cells = read_cells(book, mut r, mut unshown, mut w)? } else { r.skip()? }
     }
     if w.overflow { return }
+    if unshown > 0 { warn(mut messages, "Sheet \"$name\": $unshown cells hold a shared formula with no saved value and show nothing") }
     w.heading(2, [Span { text: name.clone(), href: "" }])
     if cells.len() == 0 { return }
     let order: Vec<u64> = []
@@ -372,7 +383,7 @@ fn read_workbook(raw: [u8], mut book: Book) -> Vec<Tab> fails { xml.Error } {
     move tabs
 }
 
-pub fn write_sheets(mut package: Package, main: str, mut w: Writer) fails { zip.Error, xml.Error, NotWord } {
+pub fn write_sheets(mut package: Package, main: str, mut messages: Vec<Message>, mut w: Writer) fails { zip.Error, xml.Error, NotWord } {
     let rel = related(mut package, main)?
     let book = Book { strings: [], formats: [], styles: [], from_1904: false }
     let tabs = read_workbook(package.take(main)?, mut book)?
@@ -382,7 +393,7 @@ pub fn write_sheets(mut package: Package, main: str, mut w: Writer) fails { zip.
     for tab in tabs {
         if w.overflow { break }
         let path = target_of(rel, main, tab.link)
-        if !seen.insert(path.clone()) { continue }
-        write_sheet(book, tab.name, package.take(path)?, mut w)?
+        if !path.is_empty() && !seen.insert(path.clone()) { continue }
+        write_sheet(book, tab.name, package.take(path)?, mut messages, mut w)?
     }
 }

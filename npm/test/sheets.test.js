@@ -2,7 +2,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { convertToMarkdown, convertToHtml, extractRawText } = require("..");
-const { xlsx, row, inline, number } = require("./office.js");
+const { xlsx, row, inline, number, relations } = require("./office.js");
 
 const markdown = async (buffer) => (await convertToMarkdown({ buffer })).value;
 const one = (rows, options) => xlsx([{ name: "S", rows }], options);
@@ -187,3 +187,19 @@ test("a number too large to be real is kept as it was stored", () => shows([
   ["0", "1e4000", "1e4000"],
   ["0", "1e-4000", "1e-4000"],
 ]));
+
+test("a sheet with no part is named in the messages", async () => {
+  const rels = relations([["rId1", "worksheet", "worksheets/sheet1.xml"], ["rId2", "worksheet", "worksheets/gone.xml"]]);
+  const file = xlsx([{ name: "kept", rows: row(inline("a")) }, { name: "lost", rows: row(inline("b")) }], { parts: { "xl/_rels/workbook.xml.rels": rels } });
+  const { value, messages } = await convertToMarkdown({ buffer: file });
+  assert.match(value, /## lost/);
+  assert.deepEqual(messages, [{ type: "warning", message: 'Sheet "lost" has no content in the file' }]);
+});
+
+test("a shared formula with no saved value is reported", async () => {
+  const cell = (r, inside) => `<c r="${r}">${inside}</c>`;
+  const rows = row(cell("A1", '<f t="shared" ref="A1:C1" si="0">1+1</f>'), cell("B1", '<f t="shared" si="0"/>'), cell("C1", '<f t="shared" si="0"/><v></v>'));
+  const { value, messages } = await convertToMarkdown({ buffer: await xlsx([{ name: "s", rows }]) });
+  assert.match(value, /=1\+1/);
+  assert.deepEqual(messages, [{ type: "warning", message: 'Sheet "s": 2 cells hold a shared formula with no saved value and show nothing' }]);
+});
