@@ -58,7 +58,7 @@ Coming from mammoth? Change the `require` line. The function names and most opti
 | [Xberg](https://github.com/xberg-io/xberg), written in Rust | 1.80 s | 3.1 times as long |
 | [markitdown](https://github.com/microsoft/markitdown), by Microsoft | 81.9 s | 83 times as long |
 
-The middle of at least five runs on an Intel Core i5-11400H with Linux. In the same race, 900 Excel files take blood-docx 0.77 s, Xberg 4.39 s and markitdown 128 s. 755 PowerPoint files take 0.16 s, 0.68 s and 8.7 s.
+The middle of at least five runs on an Intel Core i5-11400H with Linux. On the same computer, 900 Excel files take blood-docx 0.77 s, Xberg 4.39 s and markitdown 128 s. 755 PowerPoint files take 0.16 s, 0.68 s and 8.7 s.
 
 ![Time to convert 1,789 Word files to HTML: blood-docx 0.61 s, mammoth 8.45 s](docs/speed.svg)
 

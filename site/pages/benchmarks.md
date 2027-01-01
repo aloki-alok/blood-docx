@@ -30,7 +30,7 @@ On an Apple M5 laptop, with a 30 KB document full of tables, the blood-docx proc
 
 ## Excel and PowerPoint, in Python
 
-This is the same race on the same Linux computer, with the Excel and PowerPoint files from the test suites of LibreOffice, Apache POI and python-pptx. Only files that all three read count.
+I timed these the same way on the same Linux computer, in five rounds, with the Excel and PowerPoint files from the test suites of LibreOffice, Apache POI and python-pptx. Only files that all three read count.
 
 | | Excel | PowerPoint |
 |---|---|---|
