@@ -33,6 +33,9 @@ test("a text box is plain paragraphs unless it asks for bullets", async () => {
 
 test("tables, grouped shapes and fields are read, and links keep safe addresses", async () => {
   const linked = '<a:p><a:r><a:rPr><a:hlinkClick r:id="l"/></a:rPr><a:t>site</a:t></a:r><a:r><a:t> and </a:t></a:r><a:r><a:rPr><a:hlinkClick r:id="j"/></a:rPr><a:t>not this</a:t></a:r><a:fld id="f" type="slidenum"><a:t> 7</a:t></a:fld></a:p>';
+  const split = '<a:p><a:r><a:rPr><a:hlinkClick r:id="l"/></a:rPr><a:t>one </a:t></a:r><a:r><a:rPr><a:hlinkClick r:id="l"/></a:rPr><a:t>link</a:t></a:r><a:r><a:rPr><a:hlinkClick r:id="h"/></a:rPr><a:t>[1]</a:t></a:r></a:p>';
+  const joined = pptx([{ shapes: shape(split), links: [["l", "hyperlink", "https://example.com/b", "External"], ["h", "hyperlink", "#note", "External"]] }]);
+  assert.equal(await markdown(joined), "<!-- Slide number: 1 -->\n[one link](https://example.com/b)[1]");
   const file = pptx([{
     shapes: table([["h1", "h2"], ["a|b", ""]]) + `<p:grpSp><p:nvGrpSpPr/><p:grpSp>${shape(paragraph("deep"))}</p:grpSp>${shape(linked)}</p:grpSp>`,
     links: [["l", "hyperlink", "https://example.com/a", "External"], ["j", "hyperlink", "javascript:alert(1)", "External"]],

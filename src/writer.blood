@@ -68,28 +68,53 @@ priv fn push_html(mut out: std.bytes.Bytes, text: str) {
     }
 }
 
+priv fn Writer.end_link(mut w: Writer, url: str) {
+    if url.is_empty() { return }
+    match w.format {
+        .Markdown => w.out.push_str("]($url)"),
+        .Html => w.out.push_str("</a>"),
+        .Text => {},
+    }
+}
+
+priv fn Writer.start_link(mut w: Writer, url: str) {
+    if url.is_empty() { return }
+    match w.format {
+        .Markdown => w.out.push_byte('['),
+        .Html => {
+            w.out.push_str("<a href=\"")
+            push_html(mut w.out, url)
+            w.out.push_str("\">")
+        },
+        .Text => {},
+    }
+}
+
+priv fn address(href: str) -> str {
+    if href.is_empty() || href.starts_with("#") { "" } else { markdown_url(href) ?? "" }
+}
+
 priv fn Writer.inline(mut w: Writer, spans: Vec<Span>, line_break: str) {
+    let open = ""
+    let previous = ""
     for span in spans {
-        if !w.room(span.text.len() + span.href.len()) { return }
-        let url = if span.href.is_empty() { "" } else { markdown_url(span.href) ?? "" }
+        if !w.room(span.text.len() + span.href.len()) { break }
+        if span.href != previous {
+            previous = span.href.clone()
+            let url = address(span.href)
+            if url != open {
+                w.end_link(open)
+                w.start_link(url)
+                open = move url
+            }
+        }
         match w.format {
-            .Markdown => {
-                if !url.is_empty() { w.out.push_byte('[') }
-                push_markdown(mut w.out, span.text, line_break, false)
-                if !url.is_empty() { w.out.push_str("]($url)") }
-            },
-            .Html => {
-                if !url.is_empty() {
-                    w.out.push_str("<a href=\"")
-                    push_html(mut w.out, url)
-                    w.out.push_str("\">")
-                }
-                push_html(mut w.out, span.text)
-                if !url.is_empty() { w.out.push_str("</a>") }
-            },
+            .Markdown => push_markdown(mut w.out, span.text, line_break, false),
+            .Html => push_html(mut w.out, span.text),
             .Text => w.out.push_str(span.text),
         }
     }
+    w.end_link(open)
 }
 
 pub fn Writer.heading(mut w: Writer, level: u64, spans: Vec<Span>) {
