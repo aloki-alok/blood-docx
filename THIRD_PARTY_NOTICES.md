@@ -1,10 +1,134 @@
-# Third-Party Notices
+# Third-party notices
+
+blood-docx is MIT licensed. It also includes work by other people, and these are their notices.
+
+- The conversion rules, the built-in style map and the warning texts follow mammoth.
+- `symbols.blood` is generated from dingbat-to-unicode.
+- The packages include the Blood runtime and its Unicode data.
+
+## mammoth
+
+Copyright (c) 2013, Michael Williamson
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met: 
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer. 
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution. 
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## dingbat-to-unicode
+
+Copyright (c) 2021, Michael Williamson
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## Blood
+
+MIT License
+
+Copyright (c) 2026 Anomaly
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## Unicode
+
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2026 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
+
+## Notices of the Blood runtime
 
 Blood is released under the MIT License (see [LICENSE](LICENSE)). It also incorporates or derives
 from the following third-party works. Each entry lists the files involved, the upstream
 copyright notice, and the license that applies.
 
-## Unicode License V3
+#### Unicode License V3
 
 Unicode character data and property tables used by `std/unicode.blood`, `std/unicode_tests.blood`,
 `std/url/idna/data.blood`, and `pkg/regex/` are Copyright © 1991-2026 Unicode, Inc.
@@ -12,7 +136,7 @@ Licensed under the Unicode License V3; the full text is in [UNICODE-LICENSE.txt]
 (copied into each packaged tool release archive).
 This notice also covers the normalization tables in `std/text/norm_data.blood`.
 
-## notcurses — Apache License 2.0
+#### notcurses — Apache License 2.0
 
 The octant lookup table in `pkg/terminal/subcell.blood` is derived from notcurses' `octtrans`.
 
@@ -20,7 +144,7 @@ The octant lookup table in `pkg/terminal/subcell.blood` is derived from notcurse
 - Licensed under the Apache License, Version 2.0 (text below)
 - Source: <https://github.com/dankamongmen/notcurses>
 
-## Project Wycheproof — Apache License 2.0
+#### Project Wycheproof — Apache License 2.0
 
 The cryptographic test vectors in `pkg/tls/` (`aead_tests.blood`, `ecdsa_tests.blood`,
 `hkdf_tests.blood`, and `rsa_tests.blood`) and `std/crypto/` (`ed25519_tests.blood`,
@@ -31,7 +155,7 @@ Project Wycheproof.
 - Licensed under the Apache License, Version 2.0 (text below)
 - Source: <https://github.com/C2SP/wycheproof>
 
-## Zstandard — BSD License
+#### Zstandard — BSD License
 
 The 4 KiB backward-DP match planner in `std/compress/deflate/encode/dp.blood` (`plan_longest`) and
 `std/compress/deflate/encode/dispatch.blood` (`deflate_planned`) is re-implemented in Blood from
@@ -41,7 +165,7 @@ Meta's Zstandard optimal parser.
 - Licensed under the BSD License (text below), selected from upstream's dual license.
 - Source: <https://github.com/facebook/zstd>
 
-## libdeflate — MIT License
+#### libdeflate — MIT License
 
 The dual-link lazy match search in `std/compress/deflate/encode/mid.blood` (`lazy_probe` and its surrounding
 probe, scoring, and two-byte skip logic) is re-implemented in Blood from libdeflate's
@@ -52,7 +176,7 @@ probe, scoring, and two-byte skip logic) is re-implemented in Blood from libdefl
 - Licensed under the MIT License (text below)
 - Source: <https://github.com/ebiggers/libdeflate>
 
-## Ghostty — MIT License
+#### Ghostty — MIT License
 
 The following tables and vectors are derived from Ghostty / `libghostty-vt` (MIT License):
 
@@ -70,7 +194,7 @@ The following tables and vectors are derived from Ghostty / `libghostty-vt` (MIT
 - Licensed under the MIT License (text below)
 - Source: <https://github.com/ghostty-org/ghostty>
 
-## musl — MIT License
+#### musl — MIT License
 
 The wasm binary32/binary64 fma and remainder algorithms in `compiler/llvm/runtime/wasm_math.blood`
 are derived from musl's `fmaf.c` and `fmod.c`.
@@ -79,7 +203,7 @@ are derived from musl's `fmaf.c` and `fmod.c`.
 - Licensed under the MIT License (text below)
 - Source: <https://musl.libc.org/>
 
-## FDLIBM — LicenseRef-FDLIBM
+#### FDLIBM — LicenseRef-FDLIBM
 
 Portions of the following standard-library math files derive from Sun Microsystems' FDLIBM:
 
@@ -130,7 +254,7 @@ software is freely granted, provided that this notice
 is preserved.
 ```
 
-## Brotli - MIT License
+#### Brotli - MIT License
 
 The RFC 7932 static dictionary in `pkg/brotli/brotli/tables.blood` and the ten raw/compressed
 test-vector pairs in `pkg/brotli/google_testdata_tests.blood` are taken from `google/brotli`.
@@ -141,7 +265,7 @@ The vectors are `10x10y`, `64x`, `cp1251-utf16le`, `cp852-utf8`, `empty`, `monke
 - Licensed under the MIT License (text below)
 - Source: <https://github.com/google/brotli>
 
-## image-rs — MIT License or Apache License 2.0
+#### image-rs — MIT License or Apache License 2.0
 
 The VP8 loop filters, YUV-to-RGB coefficients, and point upsampling in `pkg/image/` follow
 image-rs 0.24.8; `pkg/image/fixtures/` contains synthetic test images generated for this
@@ -151,7 +275,7 @@ repository.
 - Licensed under the MIT License (text below) or the Apache License, Version 2.0 (text below)
 - Source: <https://github.com/image-rs/image>
 
-## tree-sitter-javascript — MIT License
+#### tree-sitter-javascript — MIT License
 
 The JavaScript external scanner in `pkg/tree_sitter/scanner.blood` is ported from
 `tree-sitter-javascript`'s `src/scanner.c`.
@@ -160,7 +284,7 @@ The JavaScript external scanner in `pkg/tree_sitter/scanner.blood` is ported fro
 - Licensed under the MIT License (text below)
 - Source: <https://github.com/tree-sitter/tree-sitter-javascript>
 
-## jsdiff — BSD 3-Clause License
+#### jsdiff — BSD 3-Clause License
 
 The line-diff tie-breaking, diagonal-window pruning, and patch-header layout in `pkg/diff/jsdiff.blood`
 follow `jsdiff` 8.0.4.
@@ -169,7 +293,7 @@ follow `jsdiff` 8.0.4.
 - Licensed under the BSD 3-Clause License (text below)
 - Source: <https://github.com/kpdecker/jsdiff>
 
-## OpenCode — MIT License
+#### OpenCode — MIT License
 
 The text-matching fallback passes in `pkg/diff/edit_match.blood` follow OpenCode's `edit.ts`
 replacement matcher.
@@ -178,7 +302,7 @@ replacement matcher.
 - Licensed under the MIT License (text below)
 - Source: <https://github.com/anomalyco/opencode>
 
-## OpenTUI — MIT License
+#### OpenTUI — MIT License
 
 The conformance test vectors in `pkg/terminal/opentui_conformance_tests.blood` are ported from
 OpenTUI.
@@ -187,7 +311,7 @@ OpenTUI.
 - Licensed under the MIT License (text below)
 - Source: <https://github.com/anomalyco/opentui>
 
-## Żmij — MIT License
+#### Żmij — MIT License
 
 The shortest round-trip IEEE-754 decimal formatting algorithm and power-of-ten table layout in
 `std/text/f32.blood` and `std/text/f64.blood` follow Victor Zverovich's Żmij.
@@ -196,7 +320,7 @@ The shortest round-trip IEEE-754 decimal formatting algorithm and power-of-ten t
 - Licensed under the MIT License (text below)
 - Source: <https://github.com/vitaut/zmij>
 
-## Dragonbox — Apache License 2.0 with LLVM Exceptions or Boost Software License 1.0
+#### Dragonbox — Apache License 2.0 with LLVM Exceptions or Boost Software License 1.0
 
 The shorter-interval check for exact powers of two and register layout conventions in
 `std/text/f32.blood` and `std/text/f64.blood` follow Dragonbox.
@@ -207,7 +331,7 @@ The shorter-interval check for exact powers of two and register layout conventio
   (both texts below).
 - Source: <https://github.com/jk-jeon/dragonbox>
 
-## 1BRC — Apache License 2.0
+#### 1BRC — Apache License 2.0
 
 The 413 weather station names and mean temperatures in `bench/1brc/gen_1brc.c` are taken from
 `gunnarmorling/1brc`'s `CreateMeasurements.java`.
@@ -216,7 +340,7 @@ The 413 weather station names and mean temperatures in `bench/1brc/gen_1brc.c` a
 - Licensed under the Apache License, Version 2.0 (text below)
 - Source: <https://github.com/gunnarmorling/1brc>
 
-## Zoekt — Apache License 2.0
+#### Zoekt — Apache License 2.0
 
 The behavioral parity tests in `bench/zoekt/blood/parity_tests.blood` are adapted from upstream Go
 tests in `sourcegraph/zoekt/index/*_test.go` using fresh synthetic data.
@@ -225,7 +349,7 @@ tests in `sourcegraph/zoekt/index/*_test.go` using fresh synthetic data.
 - Licensed under the Apache License, Version 2.0 (text below)
 - Source: <https://github.com/sourcegraph/zoekt>
 
-## wayland-protocols — MIT License
+#### wayland-protocols — MIT License
 
 The generated Wayland protocol client stubs in `pkg/ui/linux/third_party/`
 (`xdg-shell-client-protocol.h`, `xdg-shell-protocol.c`,
@@ -245,7 +369,7 @@ upstream `wayland-protocols` XML definitions and retain their upstream MIT heade
 - Licensed under the MIT License (text below)
 - Source: <https://gitlab.freedesktop.org/wayland/wayland-protocols>
 
-## wlr-protocols (wlr-layer-shell) — HPND-sell-variant
+#### wlr-protocols (wlr-layer-shell) — HPND-sell-variant
 
 The generated Wayland protocol client stubs in `pkg/ui/linux/protocols/`
 (`wlr-layer-shell-unstable-v1-client-protocol.h` and `wlr-layer-shell-unstable-v1-protocol.c`),
@@ -282,7 +406,7 @@ ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-## MIT License
+#### MIT License
 
 The MIT License below applies to each component above marked "MIT License", with the copyright
 holder and year named in that component's entry:
@@ -302,7 +426,7 @@ holder and year named in that component's entry:
 > DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-## Apache License 2.0
+#### Apache License 2.0
 
 The Apache License, Version 2.0 below applies to each component above marked "Apache License
 2.0", with the copyright holder named in that component's entry. The text is the license's terms
@@ -487,7 +611,7 @@ and conditions as published at <https://www.apache.org/licenses/LICENSE-2.0>:
    END OF TERMS AND CONDITIONS
 ```
 
-## LLVM Exceptions to the Apache 2.0 License
+#### LLVM Exceptions to the Apache 2.0 License
 
 > As an exception, if, as a result of your compiling your source code, portions
 > of this Software are embedded into an Object form of such source code, you
@@ -503,7 +627,7 @@ and conditions as published at <https://www.apache.org/licenses/LICENSE-2.0>:
 > the License, but only in their entirety and only with respect to the Combined
 > Software.
 
-## BSD License (Zstandard)
+#### BSD License (Zstandard)
 
 The BSD License below applies to the Zstandard component listed above:
 
@@ -540,7 +664,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## BSD 3-Clause License (jsdiff)
+#### BSD 3-Clause License (jsdiff)
 
 ```text
 BSD 3-Clause License

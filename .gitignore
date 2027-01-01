@@ -3,8 +3,7 @@ node_modules/
 __pycache__/
 npm/wasm-inline.js
 npm/LICENSE
-npm/licenses/
+npm/THIRD_PARTY_NOTICES.md
 python/LICENSE
-python/licenses/
-rival-rust/target/
+python/THIRD_PARTY_NOTICES.md
 site/dist/

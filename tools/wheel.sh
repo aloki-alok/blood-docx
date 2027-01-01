@@ -12,7 +12,6 @@ case "$target" in
   *) blood build --release blood_docx --opt 3 --lto full --emit cdylib --target "$target" -o "$engine" ;;
 esac
 cp LICENSE python/LICENSE
-rm -rf python/licenses
-cp -R licenses python/licenses
+cp THIRD_PARTY_NOTICES.md python/THIRD_PARTY_NOTICES.md
 cd python
 BLOOD_DOCX_ENGINE="$engine" BLOOD_DOCX_PLATFORM="$platform" uv build -q --wheel -o ../out/wheels
