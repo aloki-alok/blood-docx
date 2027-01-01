@@ -1,0 +1,194 @@
+namespace blood_docx
+
+pub fn keep_token(mut arena: std.bytes.Bytes, buf: [u8], token: xml.Token) -> xml.Token {
+    let base = arena.len()
+    arena.push_bytes(buf[token.start..token.end])
+    xml.Token {
+        kind: token.kind, start: base, end: base + token.end - token.start, name_start: base + token.name_start - token.start,
+        name_end: base + token.name_end - token.start, prefix_end: base + token.prefix_end - token.start,
+        local_start: base + token.local_start - token.start, body_start: base + token.body_start - token.start,
+        body_end: base + token.body_end - token.start, attr_count: token.attr_count,
+    }
+}
+
+@derive(Copy)
+pub struct Element { token: xml.Token, depth: u64, refills: u64 }
+
+struct Saved { bytes: std.bytes.Bytes, token: xml.Token, refills: u64 }
+
+pub struct Reader {
+    priv source: Source
+    priv open: Vec<Element>
+    priv depth: u64
+    priv saved: Vec<Saved>
+    priv refills: u64
+    priv hollow: bool
+    pub held: u64
+}
+
+pub fn Reader.open(move part: Part) -> Reader {
+    Reader { source: Source.open(move part), open: [], depth: 0, saved: [], refills: 0, hollow: false, held: 0 }
+}
+
+pub fn Reader.drain(mut r: Reader) fails { zip.Error } { r.source.drain()? }
+
+priv fn Reader.save(mut r: Reader) {
+    for i in 0..r.open.len() {
+        if r.open[i].refills != r.refills { continue }
+        r.saved[i].bytes.clear()
+        let kept = keep_token(mut r.saved[i].bytes, r.source.scan.buffer(), r.open[i].token)
+        r.saved[i].token = kept
+        r.saved[i].refills = r.refills
+    }
+    r.refills += 1
+}
+
+@inline(always)
+priv fn Reader.advance(mut r: Reader) -> xml.Step fails { xml.Error, zip.Error } {
+    loop {
+        let step = r.source.step()?
+        match step {
+            .NeedMore => {
+                r.save()
+                r.source.refill()?
+            },
+            _ => return step,
+        }
+    }
+}
+
+@inline(always)
+priv fn Reader.enter(mut r: Reader, token: xml.Token) -> Element fails { xml.Error, zip.Error } {
+    if r.depth == MAX_DEPTH {
+        r.source.drain()?
+        fail xml.Error.TooLarge { at: r.source.position(token, token.body_start), cap: MAX_DEPTH }
+    }
+    let e = Element { token, depth: r.depth, refills: r.refills }
+    if r.depth < r.open.len() {
+        r.open[r.depth] = e
+    } else {
+        r.open.push(e)
+        r.saved.push(Saved { bytes: std.bytes.Bytes.new(), token, refills: std.u64.MAX })
+    }
+    r.depth += 1
+    e
+}
+
+@inline(always)
+priv fn bytes_of(r: Reader, e: Element) -> [u8] {
+    if e.refills == r.refills { r.source.scan.buffer() } else { r.saved[e.depth].bytes.view_of() }
+}
+
+@inline(always)
+priv fn token_of(r: Reader, e: Element) -> xml.Token {
+    if e.refills == r.refills { e.token } else { r.saved[e.depth].token }
+}
+
+priv fn closes(r: Reader, end: xml.Token) -> bool {
+    if r.depth == 0 { return false }
+    let top = r.open[r.depth - 1]
+    std.bytes.eq(token_of(r, top).qualified(bytes_of(r, top)), end.qualified(r.source.scan.buffer()))
+}
+
+priv fn Reader.leave(mut r: Reader) { r.depth -= 1 }
+
+pub fn Reader.child(mut r: Reader) -> Option<Element> fails { xml.Error, zip.Error } {
+    if r.hollow {
+        r.hollow = false
+        r.leave()
+        return .None
+    }
+    loop {
+        match r.advance()? {
+            .Token { token } => match token.kind {
+                .StartTag | .EmptyTag => {
+                    let e = r.enter(token)?
+                    r.hollow = token.kind is .EmptyTag
+                    return .Some(e)
+                },
+                .EndTag => {
+                    if !closes(r, token) {
+                        r.source.drain()?
+                        fail xml.Error.Malformed { at: r.source.position(token, token.body_start), fault: .BadMarkup }
+                    }
+                    r.leave()
+                    return .None
+                },
+                _ => {},
+            },
+            .NeedMore | .Eof => {
+                if r.depth > 0 {
+                    r.source.drain()?
+                    fail xml.Error.Truncated { at: r.source.scan.offset() }
+                }
+                return .None
+            },
+        }
+    }
+}
+
+pub fn Reader.skip(mut r: Reader) fails { xml.Error, zip.Error } {
+    let target = r.depth
+    while r.depth >= target {
+        let _ = r.child()?
+    }
+}
+
+pub fn Reader.text_into(mut r: Reader, mut out: std.bytes.Bytes) fails { xml.Error, zip.Error } {
+    let target = r.depth
+    if r.hollow {
+        r.hollow = false
+        r.leave()
+        return
+    }
+    while r.depth >= target {
+        match r.advance()? {
+            .Token { token } => match token.kind {
+                .Text => xml.decode_into(token.content(r.source.scan.buffer()), mut out),
+                .Cdata => out.push_bytes(token.content(r.source.scan.buffer())),
+                .StartTag => {
+                    let _ = r.enter(token)?
+                },
+                .EndTag => {
+                    if !closes(r, token) {
+                        r.source.drain()?
+                        fail xml.Error.Malformed { at: r.source.position(token, token.body_start), fault: .BadMarkup }
+                    }
+                    r.leave()
+                },
+                _ => {},
+            },
+            .NeedMore | .Eof => {
+                r.source.drain()?
+                fail xml.Error.Truncated { at: r.source.scan.offset() }
+            },
+        }
+    }
+}
+
+pub fn Reader.text(mut r: Reader) -> str fails { xml.Error, zip.Error } {
+    let out = std.bytes.Bytes.new()
+    r.text_into(mut out)?
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+pub fn Reader.is(r: Reader, e: Element, name: str) -> bool {
+    if e.refills == r.refills { return std.bytes.eq(e.token.local(r.source.scan.buffer()), name) }
+    std.bytes.eq(r.saved[e.depth].token.local(r.saved[e.depth].bytes.view_of()), name)
+}
+
+pub fn Reader.name(r: Reader, e: Element) -> str { short_text(token_of(r, e).local(bytes_of(r, e))) }
+
+priv fn find_attr(r: Reader, e: Element, name: str, prefixed: bool) -> Option<str> {
+    let buf = bytes_of(r, e)
+    let attrs = token_of(r, e).attrs(buf)
+    loop {
+        let .Some(a) = attrs.next(buf) else { return .None }
+        if std.bytes.eq(a.local(buf), name) && (a.prefix(buf).len() > 0) == prefixed { return .Some(a.value(buf)) }
+    }
+    .None
+}
+
+pub fn Reader.attr(r: Reader, e: Element, name: str) -> Option<str> { find_attr(r, e, name, false) }
+
+pub fn Reader.link(r: Reader, e: Element, name: str) -> Option<str> { find_attr(r, e, name, true) }

@@ -1,0 +1,173 @@
+namespace blood_docx
+
+const SLICE: u64 = 8_192
+const STEP: u64 = 65_536
+const HEADER: [u8; 10] = [31, 139, 8, 0, 0, 0, 0, 0, 0, 255]
+const TRAILER: u64 = 8
+const WHOLE: u64 = 262_144
+
+pub struct Part {
+    priv entry: zip.Entry
+    priv at: u64
+    priv check: u32
+    priv draining: bool
+    priv inflate: std.compress.gzip.Decoder
+}
+
+fn Part.over(move entry: zip.Entry) -> Part {
+    let inflate = std.compress.gzip.Decoder.with_options(std.compress.gzip.Options { max_out: entry.uncompressed_size })
+    Part { entry: move entry, at: 0, check: 0, draining: false, inflate: move inflate }
+}
+
+pub fn Part.absent() -> Part {
+    Part.over(zip.Entry { path: "", method: .Stored, crc32: 0, uncompressed_size: 0, raw_compressed: [] })
+}
+
+pub fn Part.open(archive: zip.Archive, path: str) -> Part {
+    let .Some(i) = zip.Archive.find(archive, path) else { return Part.absent() }
+    let found = zip.Archive.entries(archive)
+    Part.over(zip.Entry {
+        path: path.clone(), method: found[i].method, crc32: found[i].crc32,
+        uncompressed_size: found[i].uncompressed_size, raw_compressed: found[i].raw_compressed.clone(),
+    })
+}
+
+pub fn Part.size(p: Part) -> u64 { p.entry.uncompressed_size }
+
+pub fn Part.likely_size(p: Part) -> u64 { std.num.min(p.entry.uncompressed_size, p.entry.raw_compressed.len() * 32) }
+
+priv fn Part.decode(p: Part) -> Vec<u8> fails { zip.Error } {
+    let archive = zip.Archive.new()
+    zip.Archive.put_entry(mut archive, zip.Entry {
+        path: "part", method: p.entry.method, crc32: p.entry.crc32,
+        uncompressed_size: p.entry.uncompressed_size, raw_compressed: p.entry.raw_compressed.clone(),
+    })?
+    zip.Archive.bytes(archive, "part", limits())?
+}
+
+priv fn Part.refuse(p: Part) fails { zip.Error } {
+    let _ = p.decode()?
+    fail zip.Error.Malformed
+}
+
+priv fn Part.whole(mut p: Part, mut out: Vec<u8>) -> u64 fails { zip.Error } {
+    if p.at > 0 { return 0 }
+    p.at = 1
+    let plain = p.decode()?
+    out.push_bytes(plain.view_of())
+    plain.len()
+}
+
+priv fn Part.stored(mut p: Part, mut out: Vec<u8>) -> u64 fails { zip.Error } {
+    let raw: [u8] = p.entry.raw_compressed.view_of()
+    let end = std.num.min(p.at + STEP, raw.len())
+    let made = end - p.at
+    if made > 0 {
+        p.check = std.hash.crc32_from(p.check, raw[p.at..end])
+        out.push_bytes(raw[p.at..end])
+        p.at = end
+    }
+    if p.at == raw.len() && (raw.len() != p.entry.uncompressed_size || p.check != p.entry.crc32) { p.refuse()? }
+    made
+}
+
+priv fn Part.feed(mut p: Part, mut out: Vec<u8>) -> Option<u64> fails { std.compress.gzip.Error } {
+    let raw: [u8] = p.entry.raw_compressed.view_of()
+    let body = HEADER.len() + raw.len()
+    if p.at >= body + TRAILER { return .None }
+    let made: u64 = 0
+    if p.at < HEADER.len() {
+        made = p.inflate.push_bounded(HEADER, STEP, mut out)?.1
+        p.at = HEADER.len()
+    } else if p.at < body {
+        let from = p.at - HEADER.len()
+        let end = std.num.min(from + SLICE, raw.len())
+        made = p.inflate.push_bounded(raw[from..end], STEP, mut out)?.1
+        p.at = HEADER.len() + end
+    } else {
+        let tail: [u8; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+        for i in 0..4 {
+            tail[i] = ((p.entry.crc32 >> (8 * i.to_u32())) & 255).to_u8()
+            tail[4 + i] = ((p.entry.uncompressed_size >> (8 * i)) & 255).to_u8()
+        }
+        made = p.inflate.push_bounded(tail, STEP, mut out)?.1
+        p.at = body + TRAILER
+    }
+    .Some(made)
+}
+
+priv fn Part.inflated(mut p: Part, mut out: Vec<u8>) -> u64 fails { std.compress.gzip.Error } {
+    loop {
+        if p.draining {
+            let made = p.inflate.push_bounded(b"", STEP, mut out)?.1
+            if made > 0 { return made }
+            p.draining = false
+        }
+        let .Some(made) = p.feed(mut out)? else { return p.inflate.finish_bounded(STEP, mut out)? }
+        if made > 0 {
+            p.draining = true
+            return made
+        }
+    }
+}
+
+pub fn Part.pull(mut p: Part, mut out: Vec<u8>) -> u64 fails { zip.Error } {
+    if p.size() <= WHOLE { return p.whole(mut out)? }
+    if p.entry.method is .Stored { return p.stored(mut out)? }
+    let made = p.inflated(mut out) catch { _ => {
+        p.refuse()?
+        0
+    } }
+    if made == 0 {
+        let whole = p.inflate.is_finished() && p.inflate.members() == 1 && p.inflate.bytes_out() == p.entry.uncompressed_size
+        if !whole { p.refuse()? }
+    }
+    made
+}
+
+pub struct Source {
+    pub scan: xml.Scanner
+    priv part: Part
+    priv chunk: Vec<u8>
+    priv started: bool
+}
+
+pub fn Source.open(move part: Part) -> Source {
+    let cap = part.size() + 64
+    let scan = xml.Scanner.with_options(xml.Options { max_token_bytes: cap, max_buffer_bytes: cap })
+    Source { scan: move scan, part: move part, chunk: [], started: false }
+}
+
+pub fn Source.refill(mut s: Source) fails { zip.Error } {
+    s.chunk.clear()
+    let made = s.part.pull(mut s.chunk)?
+    if !s.started {
+        while s.chunk.len() < 3 {
+            if s.part.pull(mut s.chunk)? == 0 { break }
+        }
+        s.started = true
+        let raw: [u8] = s.chunk.view_of()
+        if raw.len() >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF {
+            s.scan.push(raw[3..raw.len()])
+            return
+        }
+    }
+    if made == 0 && s.chunk.len() == 0 { s.scan.finish() } else { s.scan.push(s.chunk.view_of()) }
+}
+
+@inline(always)
+pub fn Source.step(mut s: Source) -> xml.Step fails { xml.Error, zip.Error } {
+    s.scan.next() catch { reason => {
+        s.drain()?
+        fail reason
+    } }
+}
+
+pub fn Source.position(s: Source, token: xml.Token, at: u64) -> u64 { s.scan.offset() - token.end + at }
+
+pub fn Source.drain(mut s: Source) fails { zip.Error } {
+    loop {
+        s.chunk.clear()
+        if s.part.pull(mut s.chunk)? == 0 { return }
+    }
+}

@@ -1,35 +1,47 @@
-<section class="top">
-<h1>Turn a Word file into clean Markdown</h1>
-<p class="lead">Drop a .docx anywhere on this page. It's converted right here, and the file never leaves your computer.</p>
-<p class="start"><label class="button" for="file">Choose a Word file</label><input id="file" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"> <a href="supply-agreement.docx" download>Get the sample file</a></p>
-<p id="status" class="status" role="status">This is the sample file. Its equation is in the Markdown, not in the page view.</p>
+<section class="open">
+<div class="claim">
+<h1>{{ours-rate}} Word files a second</h1>
+<div class="start">
+<p>blood-docx turns Word, Excel and PowerPoint files into Markdown and HTML, for people and agents. Drop one on this page. It never leaves your computer.</p>
+<div class="act">
+<label class="button" for="file">Choose a file</label>
+<input class="file" id="file" type="file" accept=".docx,.xlsx,.xlsm,.pptx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12,application/vnd.openxmlformats-officedocument.presentationml.presentation">
+<button type="button" class="line swap" data-copy="uvx blood-docx report.docx" aria-label="Copy the command uvx blood-docx report.docx"><span><code>uvx blood-docx report.docx</code></span><span>Copied</span></button>
+</div>
+</div>
+</div>
+<canvas id="stream" role="img" aria-label="Word files stream in from the left, cross one line, and leave on the right as Markdown."></canvas>
+<div class="race" id="race" role="group" aria-label="Show the speed of">
+<button type="button" aria-pressed="true" data-rate="{{ours-exact}}"><b>{{ours-rate}}</b><span>blood-docx</span><small>{{files}} files in {{ours}} s</small></button>
+<button type="button" aria-pressed="false" data-rate="{{xberg-exact}}"><b>{{xberg-rate}}</b><span>Xberg, in Rust</span><small>{{files}} files in {{xberg}} s</small></button>
+<button type="button" aria-pressed="false" data-rate="{{markitdown-exact}}"><b>{{markitdown-rate}}</b><span>markitdown, by Microsoft</span><small>{{files}} files in {{markitdown}} s</small></button>
+</div>
+<p class="note">Files a second on {{machine}}. Pick one to see its speed. <button type="button" class="text" id="pause" aria-pressed="false">Pause the stream</button></p>
 </section>
 
-<section class="desk" aria-label="Converter">
-<div class="sheet"><h2 id="left">supply-agreement.docx</h2><iframe id="paper" title="The Word file as a page" sandbox="allow-same-origin" srcdoc="{{paper}}"></iframe></div>
-<div class="code"><div class="bar"><div role="group" aria-label="Output"><button type="button" data-kind="markdown" aria-pressed="true">Markdown</button><button type="button" data-kind="html" aria-pressed="false">HTML</button></div><button type="button" id="copy"><span>Copy</span><span aria-hidden="true">Copied</span></button></div><pre id="result" tabindex="0" aria-label="Result"><code>{{markdown}}</code></pre></div>
+<section class="try" id="try" aria-labelledby="tried">
+<div class="lead"><h2 id="tried">Put your own file through</h2><p class="timing"><strong id="time"></strong><span id="status" role="status">This is a sample file.</span></p></div>
+<div class="faces" id="sheet" aria-busy="false">
+<section class="piece word" aria-labelledby="left">
+<div class="head"><h3 id="left" title="supply-agreement.docx">supply-agreement.docx</h3><label class="text" for="file">Change file</label></div>
+<iframe id="paper" title="The Word file as a page" sandbox="allow-same-origin" srcdoc="{{paper}}"></iframe>
+</section>
+<section class="piece mark" aria-label="Converted text">
+<div class="head"><div role="group" aria-label="Output"><button type="button" data-kind="markdown" aria-pressed="true">Markdown</button><button type="button" data-kind="html" aria-pressed="false">HTML</button></div><button type="button" class="swap" id="copy"><span>Copy</span><span>Copied</span></button></div>
+<pre id="result" tabindex="0" aria-label="Converted text"><code>{{markdown}}</code></pre>
+</section>
+</div>
 </section>
 
-<section class="text">
-<h2>Use it in your code</h2>
-<p>It runs the same way in Python, in Node.js and on the command line.</p>
-<pre><code>uvx blood-docx report.docx
-npx blood-docx report.docx</code></pre>
-<pre><code>import blood_docx
-
-print(blood_docx.convert_to_markdown("report.docx").value)</code></pre>
-<p>The <a href="docs/">docs</a> cover style maps, pictures and every option.</p>
-
-<h2>It keeps what other converters lose</h2>
-<p>When the space between two words is bold, Microsoft's markitdown drops it. These two lines are from real files:</p>
-<div class="wide" tabindex="0" role="region" aria-label="Comparison"><table>
-<tr><th scope="row">markitdown</th><td>ALLPRODUCTION EMPLOYEES</td><td>from 20to 27 September</td></tr>
-<tr><th scope="row">blood-docx</th><td>ALL PRODUCTION EMPLOYEES</td><td>from 20 to 27 September</td></tr>
-</table></div>
-<p>It also turns Word equations into LaTeX that a parser accepts. <a href="word-to-markdown/">See how the two compare on 1,817 files</a>.</p>
-
-<h2>It's about 65 times faster than markitdown</h2>
-<p>That's the middle result over 1,787 Word files in Python. As a replacement for <a href="mammoth-alternative/">mammoth</a> in Node.js, it gives the same HTML about 15 times faster.</p>
-<img src="speed.svg" width="760" height="170" alt="Time to convert 1,789 Word files: blood-docx 0.46 seconds, mammoth 7.00 seconds">
-<p>The <a href="benchmarks/">benchmarks</a> say how we measured, and where another tool is the better pick.</p>
+<section class="more" aria-labelledby="deeper">
+<h2 id="deeper">Read more when you need it</h2>
+<ul>
+<li><a href="docs/"><b>Install and use it</b><span>Python, Node.js, the browser and the command line, with every option.</span></a></li>
+<li><a href="benchmarks/"><b>How I measured the speed</b><span>The machine, the files and the script, and where another tool wins.</span></a></li>
+<li><a href="excel-to-markdown/"><b>Excel to Markdown</b><span>A small sheet, and what comes out for its formats, merged cells and formulas.</span></a></li>
+<li><a href="word-to-markdown/"><b>Moving from markitdown</b><span>The same Markdown on most Word files. It keeps spaces that markitdown drops, as in “ALLPRODUCTION EMPLOYEES”.</span></a></li>
+<li><a href="mammoth-alternative/"><b>Moving from mammoth</b><span>The same HTML for Word files, about 13 times faster in Node.js.</span></a></li>
+<li><a href="word-equations-to-latex/"><b>Equations</b><span>Word equations come out as LaTeX inside the Markdown.</span></a></li>
+</ul>
+<p>It does not read PDF, .xls, .ppt, .xlsb or encrypted files. It skips comments, and charts inside Excel files.</p>
 </section>

@@ -5,7 +5,14 @@ import sys
 import time
 from pathlib import Path
 
-WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+OPENXML = "application/vnd.openxmlformats-officedocument."
+KINDS = {
+    ".docx": OPENXML + "wordprocessingml.document",
+    ".xlsx": OPENXML + "spreadsheetml.sheet",
+    ".xlsm": "application/vnd.ms-excel.sheet.macroEnabled.12",
+    ".pptx": OPENXML + "presentationml.presentation",
+    ".pptm": "application/vnd.ms-powerpoint.presentation.macroEnabled.12",
+}
 TOOLS = ["blood-docx", "xberg", "markitdown"]
 
 
@@ -13,7 +20,7 @@ def converter(tool):
     if tool == "blood-docx":
         import blood_docx
 
-        return lambda raw: blood_docx.convert_to_markdown(raw).value
+        return lambda raw, suffix: blood_docx.convert_to_markdown(raw).value
     if tool == "xberg":
         import asyncio
 
@@ -22,8 +29,8 @@ def converter(tool):
         loop = asyncio.new_event_loop()
         config = xberg.ExtractionConfig(output_format="markdown", use_cache=False)
 
-        def convert(raw):
-            given = xberg.ExtractInput(kind="bytes", bytes=raw, mime_type=WORD, filename="a.docx")
+        def convert(raw, suffix):
+            given = xberg.ExtractInput(kind="bytes", bytes=raw, mime_type=KINDS[suffix], filename="a" + suffix)
             return loop.run_until_complete(xberg.extract(given, config)).results[0].content
 
         return convert
@@ -34,8 +41,8 @@ def converter(tool):
 
     warnings.filterwarnings("ignore")
     everything = MarkItDown()
-    return lambda raw: (
-        everything.convert_stream(io.BytesIO(raw), stream_info=StreamInfo(extension=".docx")).text_content
+    return lambda raw, suffix: (
+        everything.convert_stream(io.BytesIO(raw), stream_info=StreamInfo(extension=suffix)).text_content
     )
 
 
@@ -46,7 +53,7 @@ def time_every_file(tool, listing):
         raw = Path(path).read_bytes()
         started = time.perf_counter()
         try:
-            convert(raw)
+            convert(raw, Path(path).suffix.lower())
         except Exception as error:
             print(f"{tool} refused {path}: {type(error).__name__}", file=sys.stderr)
             continue

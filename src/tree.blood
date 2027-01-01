@@ -50,7 +50,11 @@ pub fn Node.token(n: Node) -> xml.Token {
 pub struct Binding { pub prefix: str, pub ns: Ns, pub uri: str, pub depth: u64, pub live: bool }
 
 pub struct Tree {
-    pub scan: xml.Scanner
+    priv source: Source
+    priv arena: std.bytes.Bytes
+    priv names: std.bytes.Bytes
+    priv saved_nodes: u64
+    priv saved_open: u64
     pub nodes: Vec<Node>
     pub bindings: Vec<Binding>
     pub depth: u64
@@ -151,13 +155,51 @@ priv fn tag_of(ns: Ns, local: str) -> Tag {
     }
 }
 
-pub fn Tree.open(raw: [u8]) -> Tree {
-    let opts = xml.Options { max_token_bytes: raw.len() + 64, max_buffer_bytes: raw.len() + 64 }
-    let scan = xml.Scanner.with_options(opts)
-    scan.push(if raw.len() >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF { raw[3..raw.len()] } else { raw })
-    scan.finish()
-    Tree { scan: move scan, nodes: [], bindings: [], depth: 0, opened: [], boxes: [], known: Vec.filled(KNOWN_SLOTS, Known { scope: 0, start: 0, end: 0, tag: .Other }), scope: 1, shadows: 0 }
+pub fn Tree.open(move part: Part) -> Tree {
+    Tree {
+        source: Source.open(move part), arena: std.bytes.Bytes.new(), names: std.bytes.Bytes.new(), saved_nodes: 0, saved_open: 0,
+        nodes: [], bindings: [], depth: 0, opened: [], boxes: [], known: Vec.filled(KNOWN_SLOTS, Known { scope: 0, start: 0, end: 0, tag: .Other }), scope: 1, shadows: 0,
+    }
 }
+
+pub fn Tree.drain(mut t: Tree) fails { zip.Error } { t.source.drain()? }
+
+priv fn save(mut t: Tree) {
+    for i in t.saved_nodes..t.nodes.len() {
+        let kept = keep_token(mut t.arena, t.source.scan.buffer(), t.nodes[i].token())
+        t.nodes[i].start = kept.start.to_u32()
+        t.nodes[i].end = kept.end.to_u32()
+        t.nodes[i].name_start = kept.name_start.to_u32()
+        t.nodes[i].name_end = kept.name_end.to_u32()
+        t.nodes[i].prefix_end = kept.prefix_end.to_u32()
+        t.nodes[i].local_start = kept.local_start.to_u32()
+        t.nodes[i].body_start = kept.body_start.to_u32()
+        t.nodes[i].body_end = kept.body_end.to_u32()
+    }
+    t.saved_nodes = t.nodes.len()
+    for i in t.saved_open..t.opened.len() {
+        let kept = keep_token(mut t.names, t.source.scan.buffer(), t.opened[i])
+        t.opened[i] = kept
+    }
+    t.saved_open = t.opened.len()
+    t.scope += 1
+}
+
+@inline(always)
+priv fn advance(mut t: Tree) -> xml.Step fails { xml.Error, zip.Error } {
+    loop {
+        let step = t.source.step()?
+        match step {
+            .NeedMore => {
+                save(mut t)
+                t.source.refill()?
+            },
+            _ => return step,
+        }
+    }
+}
+
+priv fn node_bytes(t: Tree, id: u32) -> [u8] { if id.to_u64() < t.saved_nodes { t.arena.view_of() } else { t.source.scan.buffer() } }
 
 priv fn resolve(t: Tree, prefix: [u8], live_only: bool) -> Ns {
     let i = t.bindings.len()
@@ -171,7 +213,7 @@ priv fn resolve(t: Tree, prefix: [u8], live_only: bool) -> Ns {
 pub const MAX_NAMESPACES: u64 = 1_000
 
 priv fn declare(mut t: Tree, move prefix: str, ns: Ns, move uri: str) fails { xml.Error } {
-    if t.bindings.len() == MAX_NAMESPACES { fail xml.Error.TooManyAttributes { at: t.scan.offset(), cap: MAX_NAMESPACES } }
+    if t.bindings.len() == MAX_NAMESPACES { fail xml.Error.TooManyAttributes { at: t.source.scan.offset(), cap: MAX_NAMESPACES } }
     let shadows = prefix.is_empty()
     let i = t.bindings.len()
     while i > 0 {
@@ -188,15 +230,15 @@ priv fn declare(mut t: Tree, move prefix: str, ns: Ns, move uri: str) fails { xm
 
 priv fn bind(mut t: Tree, token: xml.Token) fails { xml.Error } {
     if token.body_end - token.body_start < 8 { return }
-    let body = t.scan.buffer()[token.body_start..token.body_end]
+    let body = t.source.scan.buffer()[token.body_start..token.body_end]
     if std.bytes.find(body, 0, body.len(), "xmlns") == body.len() { return }
-    let attrs = token.attrs(t.scan.buffer())
+    let attrs = token.attrs(t.source.scan.buffer())
     loop {
-        let .Some(a) = attrs.next(t.scan.buffer()) else { break }
-        let named = std.bytes.eq(a.prefix(t.scan.buffer()), "xmlns")
-        if named || (a.prefix(t.scan.buffer()).len() == 0 && std.bytes.eq(a.local(t.scan.buffer()), "xmlns")) {
-            let uri = a.value(t.scan.buffer())
-            let bound = if named { short_text(a.local(t.scan.buffer())) } else { "" }
+        let .Some(a) = attrs.next(t.source.scan.buffer()) else { break }
+        let named = std.bytes.eq(a.prefix(t.source.scan.buffer()), "xmlns")
+        if named || (a.prefix(t.source.scan.buffer()).len() == 0 && std.bytes.eq(a.local(t.source.scan.buffer()), "xmlns")) {
+            let uri = a.value(t.source.scan.buffer())
+            let bound = if named { short_text(a.local(t.source.scan.buffer())) } else { "" }
             let ns = if uri.is_empty() { Ns.None } else { namespace_of(uri) }
             declare(mut t, move bound, ns, move uri)?
         }
@@ -213,19 +255,26 @@ priv fn end_shadows(mut t: Tree) {
 }
 
 priv fn leave(mut t: Tree) {
-    t.opened.truncate(t.opened.len() - 1)
+    let last = t.opened.len() - 1
+    if last < t.saved_open {
+        t.names.truncate(t.opened[last].start)
+        t.saved_open = last
+    }
+    t.opened.truncate(last)
     if t.boxes.len() > 0 && t.boxes[t.boxes.len() - 1] == t.depth { t.boxes.truncate(t.boxes.len() - 1) }
     if t.shadows > 0 { end_shadows(mut t) }
     t.depth -= 1
 }
 
 priv fn leave_by(mut t: Tree, end: xml.Token) fails { xml.Error } {
-    let buf = t.scan.buffer()
+    let buf = t.source.scan.buffer()
     let same = t.opened.len() > 0 && {
-        let start = t.opened[t.opened.len() - 1]
-        std.bytes.eq(start.local(buf), end.local(buf)) && std.bytes.eq(start.prefix(buf), end.prefix(buf))
+        let last = t.opened.len() - 1
+        let start = t.opened[last]
+        let opened = if last < t.saved_open { t.names.view_of() } else { buf }
+        std.bytes.eq(start.local(opened), end.local(buf)) && std.bytes.eq(start.prefix(opened), end.prefix(buf))
     }
-    if !same { fail xml.Error.Malformed { at: end.body_start, fault: .BadMarkup } }
+    if !same { fail xml.Error.Malformed { at: t.source.position(end, end.body_start), fault: .BadMarkup } }
     leave(mut t)
 }
 
@@ -257,7 +306,7 @@ priv fn name_slot(name: [u8]) -> u64 {
 priv fn enter(mut t: Tree, token: xml.Token) -> Tag fails { xml.Error } {
     let tag = enter_any(mut t, token)?
     if tag is .Pict || tag is .Sdt {
-        if t.boxes.len() == MAX_NESTED_BOXES { fail xml.Error.TooLarge { at: token.body_start, cap: MAX_NESTED_BOXES } }
+        if t.boxes.len() == MAX_NESTED_BOXES { fail xml.Error.TooLarge { at: t.source.position(token, token.body_start), cap: MAX_NESTED_BOXES } }
         t.boxes.push(t.depth)
     }
     tag
@@ -265,10 +314,10 @@ priv fn enter(mut t: Tree, token: xml.Token) -> Tag fails { xml.Error } {
 
 priv fn enter_any(mut t: Tree, token: xml.Token) -> Tag fails { xml.Error } {
     t.depth += 1
-    if t.depth > MAX_DEPTH { fail xml.Error.TooLarge { at: token.body_start, cap: MAX_DEPTH } }
+    if t.depth > MAX_DEPTH { fail xml.Error.TooLarge { at: t.source.position(token, token.body_start), cap: MAX_DEPTH } }
     t.opened.push(token)
     bind(mut t, token)?
-    let buf = t.scan.buffer()
+    let buf = t.source.scan.buffer()
     let start = token.name_start
     let end = token.name_end
     let slot = name_slot(buf[start..end])
@@ -301,11 +350,11 @@ priv fn append(mut t: Tree, parent: u32, tag: Tag, token: xml.Token) -> u32 {
     id
 }
 
-pub fn Tree.fill(mut t: Tree, root: u32) fails { xml.Error } {
+pub fn Tree.fill(mut t: Tree, root: u32) fails { xml.Error, zip.Error } {
     let open: Vec<u32> = [root]
     while open.len() > 0 {
         let parent = open[open.len() - 1]
-        match t.scan.next()? {
+        match advance(mut t)? {
             .Token { token } => match token.kind {
                 .StartTag => {
                     let tag = enter(mut t, token)?
@@ -329,14 +378,14 @@ pub fn Tree.fill(mut t: Tree, root: u32) fails { xml.Error } {
                 },
                 _ => {},
             },
-            .NeedMore | .Eof => { fail xml.Error.Truncated { at: t.scan.buffer().len() } },
+            .NeedMore | .Eof => { fail xml.Error.Truncated { at: t.source.scan.offset() } },
         }
     }
 }
 
-pub fn Tree.step(mut t: Tree) -> Option<u32> fails { xml.Error } {
+pub fn Tree.step(mut t: Tree) -> Option<u32> fails { xml.Error, zip.Error } {
     loop {
-        match t.scan.next()? {
+        match advance(mut t)? {
             .Token { token } => match token.kind {
                 .StartTag | .EmptyTag => {
                     let tag = enter(mut t, token)?
@@ -346,14 +395,14 @@ pub fn Tree.step(mut t: Tree) -> Option<u32> fails { xml.Error } {
                 _ => {},
             },
             .NeedMore | .Eof => {
-                if t.opened.len() > 0 { fail xml.Error.Truncated { at: t.scan.buffer().len() } }
+                if t.opened.len() > 0 { fail xml.Error.Truncated { at: t.source.scan.offset() } }
                 return .None
             },
         }
     }
 }
 
-pub fn Tree.enter_root(mut t: Tree) -> bool fails { xml.Error } {
+pub fn Tree.enter_root(mut t: Tree) -> bool fails { xml.Error, zip.Error } {
     let .Some(root) = t.step()? else { return false }
     if t.nodes[root.to_u64()].kind is .EmptyTag {
         leave(mut t)
@@ -362,7 +411,7 @@ pub fn Tree.enter_root(mut t: Tree) -> bool fails { xml.Error } {
     true
 }
 
-pub fn Tree.complete(mut t: Tree, id: u32) fails { xml.Error } {
+pub fn Tree.complete(mut t: Tree, id: u32) fails { xml.Error, zip.Error } {
     if t.nodes[id.to_u64()].kind is .EmptyTag { leave(mut t) } else { t.fill(id)? }
 }
 
@@ -380,7 +429,7 @@ pub fn Tree.child_or_nil(t: Tree, id: u32, tag: Tag) -> u32 { t.child(id, tag) ?
 
 pub fn Tree.attr(t: Tree, id: u32, ns: Ns, name: str) -> Option<str> {
     if id == NIL { return .None }
-    let buf = t.scan.buffer()
+    let buf = node_bytes(t, id)
     let attrs = t.nodes[id.to_u64()].token().attrs(buf)
     loop {
         let .Some(a) = attrs.next(buf) else { return .None }
@@ -393,10 +442,12 @@ priv fn resolve_attr(t: Tree, prefix: [u8]) -> Ns { if prefix.len() == 0 { .None
 
 pub fn Tree.val(t: Tree, id: u32) -> Option<str> { t.attr(id, .W, "val") }
 
-pub fn Tree.local(t: Tree, id: u32) -> str { std.text.from_utf8_lossy(t.nodes[id.to_u64()].token().local(t.scan.buffer())) }
+pub fn Tree.local(t: Tree, id: u32) -> str { std.text.from_utf8_lossy(t.nodes[id.to_u64()].token().local(node_bytes(t, id))) }
+
+pub fn Tree.content(t: Tree, id: u32) -> [u8] { t.nodes[id.to_u64()].token().content(node_bytes(t, id)) }
 
 pub fn Tree.full_name(t: Tree, id: u32) -> str {
-    let buf = t.scan.buffer()
+    let buf = node_bytes(t, id)
     let token = t.nodes[id.to_u64()].token()
     let local = std.text.from_utf8_lossy(token.local(buf))
     let prefix = token.prefix(buf)
@@ -413,6 +464,8 @@ pub fn Tree.full_name(t: Tree, id: u32) -> str {
 
 pub fn Tree.recycle(mut t: Tree) {
     t.nodes.clear()
+    t.arena.clear()
+    t.saved_nodes = 0
     let keep = t.bindings.len()
     while keep > 0 && !t.bindings[keep - 1].live { keep -= 1 }
     t.bindings.truncate(keep)

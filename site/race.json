@@ -1,0 +1,19 @@
+{
+  "files": "1,785",
+  "ours": "0.58",
+  "xberg": "1.80",
+  "markitdown": "81.9",
+  "xberg-middle": "3.1",
+  "markitdown-middle": "83",
+  "machine": "a Linux computer with an Intel Core i5",
+  "machine-detail": "a Linux computer, Intel Core i5-11400H, NixOS 26.05, Python 3.13",
+  "versions": "blood-docx 0.2.0, Xberg 1.5.5, markitdown 0.1.10",
+  "excel-files": "900",
+  "excel-ours": "0.77 s",
+  "excel-xberg": "4.39 s",
+  "excel-markitdown": "128 s",
+  "powerpoint-files": "755",
+  "powerpoint-ours": "0.16 s",
+  "powerpoint-xberg": "0.68 s",
+  "powerpoint-markitdown": "8.7 s"
+}

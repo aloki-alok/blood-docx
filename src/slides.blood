@@ -1,0 +1,337 @@
+namespace blood_docx
+
+struct Deck { package: Package, pages: Set<str>, seen: Set<str>, charts: Vec<Chart>, held: u64 }
+
+struct Line { spans: Vec<Span>, level: u64, explicit: bool, ordered: bool, plain: bool }
+
+fn Line.duplicate(line: Line) -> Line {
+    let spans: Vec<Span> = []
+    for span in line.spans { spans.push(Span { text: span.text.clone(), href: span.href.clone() }) }
+    Line { spans: move spans, level: line.level, explicit: line.explicit, ordered: line.ordered, plain: line.plain }
+}
+
+enum Block {
+    Title { spans: Vec<Span> },
+    Text { line: Line, bulleted: bool },
+    Grid { rows: Vec<Vec<str>> },
+    Graph { chart: u64 },
+    Image { alt: str, name: str },
+    Break,
+}
+
+struct Figure { role: str, placed: bool, alt: str, name: str, lines: Vec<Line>, grid: Vec<Vec<str>>, chart: str, diagram: str, picture: bool }
+
+fn Line.blank(line: Line) -> bool {
+    for span in line.spans { if !span.text.trim().is_empty() { return false } }
+    true
+}
+
+fn read_run(mut r: Reader, rel: Relations, mut line: Line) fails { xml.Error, zip.Error } {
+    let href = ""
+    let text = std.bytes.Bytes.new()
+    while r.child()? is .Some(e) {
+        if r.is(e, "t") {
+            r.text_into(mut text)?
+        } else if r.is(e, "rPr") {
+            while r.child()? is .Some(p) {
+                if r.is(p, "hlinkClick") { href = short_target(rel, r.link(p, "id") ?? "") }
+                r.skip()?
+            }
+        } else {
+            r.skip()?
+        }
+    }
+    r.held += href.len() + text.len()
+    if r.held > MAX_WRITTEN {
+        r.drain()?
+        fail xml.Error.TooLarge { at: 0, cap: MAX_WRITTEN }
+    }
+    if text.len() > 0 { line.spans.push(Span { text: std.bytes.Bytes.into_str_lossy(move text), href: move href }) }
+}
+
+fn push_text(mut line: Line, move text: str) {
+    if !text.is_empty() { line.spans.push(Span { text: move text, href: "" }) }
+}
+
+fn read_line_part(mut r: Reader, e: Element, rel: Relations, mut line: Line) fails { xml.Error, zip.Error } {
+    if r.is(e, "r") {
+        read_run(mut r, rel, mut line)?
+    } else if r.is(e, "t") {
+        push_text(mut line, r.text()?)
+    } else if r.is(e, "br") {
+        push_text(mut line, "\n")
+        r.skip()?
+    } else if r.is(e, "pPr") {
+        line.level = small_number(r.attr(e, "lvl") ?? "0", 0)
+        while r.child()? is .Some(p) {
+            if r.is(p, "buNone") { line.plain = true }
+            if r.is(p, "buChar") || r.is(p, "buBlip") { line.explicit = true }
+            if r.is(p, "buAutoNum") { line.explicit = true; line.ordered = true }
+            r.skip()?
+        }
+    } else if r.is(e, "Fallback") || r.is(e, "endParaRPr") || r.is(e, "rPr") || r.is(e, "ctrlPr") {
+        r.skip()?
+    } else {
+        while r.child()? is .Some(inner) { read_line_part(mut r, inner, rel, mut line)? }
+    }
+}
+
+fn read_body(mut r: Reader, rel: Relations, mut lines: Vec<Line>) fails { xml.Error, zip.Error } {
+    while r.child()? is .Some(e) {
+        if !r.is(e, "p") { r.skip()?; continue }
+        let line = Line { spans: [], level: 0, explicit: false, ordered: false, plain: false }
+        while r.child()? is .Some(inner) { read_line_part(mut r, inner, rel, mut line)? }
+        if !line.blank() { lines.push(move line) }
+    }
+}
+
+fn cell_of(lines: Vec<Line>) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..lines.len() {
+        if i > 0 { out.push_byte('\n') }
+        for span in lines[i].spans { out.push_str(span.text) }
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+fn read_table(mut r: Reader, rel: Relations, mut rows: Vec<Vec<str>>) fails { xml.Error, zip.Error } {
+    while r.child()? is .Some(e) {
+        if !r.is(e, "tr") { r.skip()?; continue }
+        let row: Vec<str> = []
+        while r.child()? is .Some(tc) {
+            if !r.is(tc, "tc") { r.skip()?; continue }
+            let lines: Vec<Line> = []
+            while r.child()? is .Some(inner) {
+                if r.is(inner, "txBody") { read_body(mut r, rel, mut lines)? } else { r.skip()? }
+            }
+            row.push(cell_of(lines))
+        }
+        rows.push(move row)
+    }
+}
+
+fn read_shape_part(mut r: Reader, e: Element, rel: Relations, mut shape: Figure) fails { xml.Error, zip.Error } {
+    if r.is(e, "txBody") {
+        read_body(mut r, rel, mut shape.lines)?
+    } else if r.is(e, "tbl") {
+        read_table(mut r, rel, mut shape.grid)?
+    } else if r.is(e, "spPr") || r.is(e, "style") {
+        r.skip()?
+    } else {
+        if r.is(e, "cNvPr") {
+            shape.alt = r.attr(e, "descr") ?? ""
+            shape.name = r.attr(e, "name") ?? ""
+        } else if r.is(e, "ph") {
+            shape.placed = true
+            shape.role = r.attr(e, "type") ?? "obj"
+        } else if r.is(e, "chart") {
+            shape.chart = r.link(e, "id") ?? ""
+        } else if r.is(e, "relIds") {
+            shape.diagram = r.link(e, "dm") ?? ""
+        }
+        let chosen = false
+        while r.child()? is .Some(inner) {
+            if r.is(inner, "Fallback") && chosen { r.skip()?; continue }
+            if r.is(inner, "Choice") { chosen = true }
+            read_shape_part(mut r, inner, rel, mut shape)?
+        }
+    }
+}
+
+fn picture_name(name: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let raw = std.bytes.of_str(name)
+    for b in raw.view_of() {
+        if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b >= 0x80 { out.push_byte(b) }
+    }
+    out.push_str(".jpg")
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+fn place_shape(mut deck: Deck, path: str, rel: Relations, move shape: Figure, mut blocks: Vec<Block>) fails { zip.Error, xml.Error, NotWord } {
+    let title = shape.role == "title" || shape.role == "ctrTitle"
+    if shape.picture {
+        blocks.push(Block.Image { alt: shape.alt.trim().clone(), name: picture_name(shape.name) })
+    }
+    if title {
+        let spans: Vec<Span> = []
+        for line in shape.lines {
+            if spans.len() > 0 { spans.push(Span { text: " ", href: "" }) }
+            for span in line.spans { spans.push(Span { text: span.text.clone(), href: span.href.clone() }) }
+        }
+        if spans.len() > 0 { blocks.push(Block.Title { spans: move spans }) }
+    } else {
+        let bulleted = shape.placed && (shape.role == "body" || shape.role == "obj")
+        for line in shape.lines { blocks.push(Block.Text { line: line.duplicate(), bulleted }) }
+    }
+    if shape.grid.len() > 0 { blocks.push(Block.Grid { rows: std.mem.take(mut shape.grid) }) }
+    if !shape.chart.is_empty() {
+        let found = target_of(rel, path, shape.chart)
+        if deck.seen.insert(found.clone()) {
+            let raw = deck.package.take(found)?
+            let chart = read_chart(raw, MAX_WRITTEN - deck.held)?
+            deck.held += chart.held
+            blocks.push(Block.Graph { chart: deck.charts.len() })
+            deck.charts.push(move chart)
+        }
+    }
+    if !shape.diagram.is_empty() {
+        let found = target_of(rel, path, shape.diagram)
+        if deck.seen.insert(found.clone()) { read_diagram(deck.package.take(found)?, rel, mut blocks)? }
+    }
+    blocks.push(Block.Break)
+}
+
+fn walk_shapes(mut deck: Deck, path: str, rel: Relations, mut r: Reader, mut blocks: Vec<Block>) fails { zip.Error, xml.Error, NotWord } {
+    let chosen = false
+    while r.child()? is .Some(e) {
+        if r.is(e, "sp") || r.is(e, "cxnSp") || r.is(e, "graphicFrame") || r.is(e, "pic") {
+            let shape = Figure { role: "", placed: false, alt: "", name: "", lines: [], grid: [], chart: "", diagram: "", picture: r.is(e, "pic") }
+            while r.child()? is .Some(inner) { read_shape_part(mut r, inner, rel, mut shape)? }
+            place_shape(mut deck, path, rel, move shape, mut blocks)?
+        } else if r.is(e, "grpSp") || r.is(e, "AlternateContent") {
+            walk_shapes(mut deck, path, rel, mut r, mut blocks)?
+        } else if r.is(e, "Choice") {
+            chosen = true
+            walk_shapes(mut deck, path, rel, mut r, mut blocks)?
+        } else if r.is(e, "Fallback") && !chosen {
+            walk_shapes(mut deck, path, rel, mut r, mut blocks)?
+        } else {
+            r.skip()?
+        }
+    }
+}
+
+fn enter_shapes(mut r: Reader) -> bool fails { xml.Error, zip.Error } {
+    let .Some(_) = r.child()? else { return false }
+    while r.child()? is .Some(e) {
+        if r.is(e, "cSld") {
+            while r.child()? is .Some(inner) {
+                if r.is(inner, "spTree") { return true }
+                r.skip()?
+            }
+        } else {
+            r.skip()?
+        }
+    }
+    false
+}
+
+fn read_blocks(mut deck: Deck, path: str, rel: Relations, move part: Part) -> Vec<Block> fails { zip.Error, xml.Error, NotWord } {
+    let blocks: Vec<Block> = []
+    if part.size() == 0 { return move blocks }
+    let r = Reader.open(move part)
+    if enter_shapes(mut r)? { walk_shapes(mut deck, path, rel, mut r, mut blocks)? }
+    r.drain()?
+    move blocks
+}
+
+fn write_rows(mut w: Writer, rows: Vec<Vec<str>>) {
+    let width: u64 = 0
+    for row in rows { width = std.num.max(width, row.len()) }
+    if width == 0 { return }
+    w.table()
+    for row in rows {
+        if w.overflow { break }
+        w.row()
+        for cell in row { w.cell(cell) }
+        if width <= row.len() * 8 + 8 { for _ in row.len()..width { w.cell("") } }
+        w.end_row()
+    }
+    w.end_table()
+}
+
+fn write_line(mut w: Writer, line: Line, bulleted: bool) {
+    if !line.plain && (line.explicit || line.level > 0 || bulleted) {
+        w.item(line.level, line.ordered, line.spans)
+    } else {
+        w.paragraph(line.spans)
+    }
+}
+
+fn write_block(mut w: Writer, charts: Vec<Chart>, block: Block) {
+    match block {
+        .Title { spans } => w.heading(1, spans),
+        .Text { line, bulleted } => write_line(mut w, line, bulleted),
+        .Grid { rows } => write_rows(mut w, rows),
+        .Graph { chart } => write_chart(mut w, charts[chart]),
+        .Image { alt, name } => w.picture(alt, name),
+        .Break => w.close_lists(),
+    }
+}
+
+fn write_notes_of(mut deck: Deck, path: str, mut w: Writer) fails { zip.Error, xml.Error, NotWord } {
+    if path.is_empty() { return }
+    let rel = related(mut deck.package, path)?
+    let blocks = read_blocks(mut deck, path, rel, deck.package.take(path)?)?
+    let headed = false
+    for block in blocks {
+        match block {
+            .Text { line, bulleted } => {
+                if bulleted {
+                    if !headed && w.format != .Text { w.heading(3, [Span { text: "Notes:", href: "" }]) }
+                    headed = true
+                    write_line(mut w, line, line.level > 0)
+                }
+            },
+            _ => {},
+        }
+    }
+}
+
+fn is_title(block: Block) -> bool {
+    match block {
+        .Title { .. } => true,
+        _ => false,
+    }
+}
+
+fn write_slide(mut deck: Deck, path: str, mut w: Writer) fails { zip.Error, xml.Error, NotWord } {
+    let rel = related(mut deck.package, path)?
+    deck.seen = Set.new()
+    deck.charts = []
+    let blocks = read_blocks(mut deck, path, rel, deck.package.take(path)?)?
+    for block in blocks { if is_title(block) && !w.overflow { write_block(mut w, deck.charts, block) } }
+    for block in blocks {
+        if w.overflow { break }
+        if !is_title(block) { write_block(mut w, deck.charts, block) }
+    }
+    w.close_lists()
+    write_notes_of(mut deck, target_of_kind(rel, path, "/notesSlide"), mut w)?
+}
+
+fn read_order(move part: Part) -> Vec<str> fails { xml.Error, zip.Error } {
+    if part.size() == 0 { return [] }
+    let r = Reader.open(move part)
+    let out = order_in(mut r)?
+    r.drain()?
+    move out
+}
+
+fn order_in(mut r: Reader) -> Vec<str> fails { xml.Error, zip.Error } {
+    let links: Vec<str> = []
+    let .Some(_) = r.child()? else { return move links }
+    while r.child()? is .Some(section) {
+        if r.is(section, "sldIdLst") {
+            while r.child()? is .Some(e) {
+                links.push(r.link(e, "id") ?? "")
+                r.skip()?
+            }
+        } else {
+            r.skip()?
+        }
+    }
+    move links
+}
+
+pub fn write_slides(move package: Package, main: str, mut w: Writer) fails { zip.Error, xml.Error, NotWord } {
+    let rel = related(mut package, main)?
+    let order = read_order(package.take(main)?)?
+    let deck = Deck { package: move package, pages: Set.new(), seen: Set.new(), charts: [], held: 0 }
+    for i in 0..order.len() {
+        if w.overflow { break }
+        let path = target_of(rel, main, order[i])
+        w.slide(i + 1)
+        if !path.is_empty() && deck.pages.insert(path.clone()) { write_slide(mut deck, path, mut w)? }
+    }
+}

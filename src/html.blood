@@ -112,7 +112,7 @@ priv fn repeats_void(h: Html, e: Elem) -> bool {
 priv fn write_void(mut h: Html, at: u64) {
     if repeats_void(h, h.wanted[at]) { return }
     write_tag(mut h.out, h.wanted[at], " />")
-    h.void = .Some(h.wanted[at].duplicate())
+    h.void = h.wanted.try_remove(at)
     h.void_end = h.out.len()
 }
 

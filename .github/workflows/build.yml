@@ -29,7 +29,6 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -qy lld
           pip install -q uv==0.11.8
-          export BLOOD_WASM_LD="$(command -v wasm-ld || ls /usr/bin/wasm-ld-* | tail -1)"
           blood pkg fetch
           tools/build.sh
           tools/wheel.sh wasm any wasm
@@ -146,7 +145,7 @@ jobs:
         run: |
           tar xzf packed/*.tgz
           cp -R npm/test package/test
-          node --test package/test/convert.test.js package/test/cli.test.js
+          node --test package/test/convert.test.js package/test/cli.test.js package/test/browser.test.js
 
   test-python:
     name: Python ${{ matrix.python }} on ${{ matrix.runner }}

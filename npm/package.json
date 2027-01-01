@@ -1,10 +1,14 @@
 {
   "name": "blood-docx",
-  "version": "0.1.0",
-  "description": "Word .docx to Markdown and HTML, fast. Same HTML as mammoth, same Markdown layout as markitdown, equations as LaTeX. No dependencies.",
+  "version": "0.2.0",
+  "description": "Word, Excel and PowerPoint to Markdown and HTML, fast. Word HTML matches mammoth, Markdown follows markitdown, equations as LaTeX. No dependencies.",
   "keywords": [
     "docx",
     "word",
+    "xlsx",
+    "excel",
+    "pptx",
+    "powerpoint",
     "markdown",
     "html",
     "docx-to-markdown",
@@ -31,6 +35,7 @@
     "blood-docx": "cli.js"
   },
   "browser": {
+    "./engine-node.js": "./engine-browser.js",
     "./files-node.js": "./files-browser.js"
   },
   "files": [
@@ -39,7 +44,10 @@
     "cli.js",
     "files-node.js",
     "files-browser.js",
+    "engine-node.js",
+    "engine-browser.js",
     "wasm-inline.js",
+    "wasm-browser.js",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md"
   ],

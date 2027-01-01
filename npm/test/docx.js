@@ -54,3 +54,4 @@ exports.docx = (body, parts = {}) => zip({
   ...parts,
 });
 exports.NAMESPACES = NAMESPACES;
+exports.zip = zip;

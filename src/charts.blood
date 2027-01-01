@@ -1,0 +1,303 @@
+namespace blood_docx
+
+const FREE_POINTS: u64 = 10_000
+const CELLS_PER_POINT: u64 = 8
+const LONGEST_LABEL: u64 = 4_096
+const POINT_BYTES: u64 = 64
+
+fn label(move text: str) -> str {
+    if text.len() <= LONGEST_LABEL { move text } else { text[0..text.floor_char_boundary(LONGEST_LABEL)].clone() }
+}
+
+struct Point { index: u64, value: str }
+
+struct Series { name: str, categories: Vec<Point>, values: Vec<Point>, paired: bool }
+
+struct Entry { column: u64, point: u64 }
+
+pub struct Chart {
+    pub held: u64
+    priv title: str
+    priv series: Vec<Series>
+    priv long: bool
+    priv mixed: bool
+    priv filled: Vec<u64>
+    priv categories: Map<u64, str>
+    priv indexes: Vec<u64>
+    priv rows: Vec<Vec<Entry>>
+}
+
+fn read_points(mut r: Reader, from_1904: bool, limit: u64, mut out: Vec<Point>) fails { xml.Error, zip.Error } {
+    let code = "General"
+    let format = read_format(code)
+    let numeric = false
+    let depth: u64 = 1
+    while depth > 0 {
+        let .Some(e) = r.child()? else { depth -= 1; continue }
+        if r.is(e, "formatCode") {
+            code = r.text()?
+            format = read_format(code)
+        } else if r.is(e, "pt") {
+            let index = small_number(r.attr(e, "idx") ?? "0", 0)
+            let text = ""
+            while r.child()? is .Some(v) {
+                if r.is(v, "v") { text = r.text()? } else { r.skip()? }
+            }
+            if numeric {
+                if read_decimal(text) is .Some(d) { text = format.show(d, from_1904) }
+            }
+            let value = label(move text)
+            r.held += value.len() + POINT_BYTES
+            if r.held > limit {
+                r.drain()?
+                fail xml.Error.TooLarge { at: 0, cap: MAX_WRITTEN }
+            }
+            out.push(Point { index, value: move value })
+        } else {
+            if r.is(e, "numRef") || r.is(e, "numLit") { numeric = true }
+            if r.is(e, "lvl") && out.len() > 0 {
+                r.skip()?
+            } else {
+                depth += 1
+            }
+        }
+    }
+}
+
+fn read_label(mut r: Reader) -> str fails { xml.Error, zip.Error } {
+    let out = std.bytes.Bytes.new()
+    let depth: u64 = 1
+    while depth > 0 {
+        let .Some(e) = r.child()? else { depth -= 1; continue }
+        if r.is(e, "t") || r.is(e, "v") {
+            if out.len() > 0 && r.is(e, "v") { out.push_byte(' ') }
+            r.text_into(mut out)?
+        } else if r.is(e, "f") {
+            r.skip()?
+        } else {
+            depth += 1
+        }
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+fn read_series(mut r: Reader, from_1904: bool, limit: u64) -> Series fails { xml.Error, zip.Error } {
+    let s = Series { name: "", categories: [], values: [], paired: false }
+    while r.child()? is .Some(e) {
+        if r.is(e, "tx") {
+            s.name = label(read_label(mut r)?)
+        } else if r.is(e, "cat") || r.is(e, "xVal") {
+            s.paired = r.is(e, "xVal")
+            read_points(mut r, from_1904, limit, mut s.categories)?
+        } else if r.is(e, "val") || r.is(e, "yVal") {
+            read_points(mut r, from_1904, limit, mut s.values)?
+        } else {
+            r.skip()?
+        }
+    }
+    move s
+}
+
+fn differ(series: Vec<Series>, shared: Map<u64, str>) -> bool {
+    let paired = false
+    for s in series { if s.paired { paired = true } }
+    for i in 0..series.len() {
+        let own: Set<u64> = Set.new()
+        for p in series[i].categories {
+            if p.value.is_empty() { continue }
+            if shared.get_view(p.index) is .Some(first) { if first != p.value { return true } }
+            own.insert(p.index)
+        }
+        if !paired { continue }
+        for p in series[i].values {
+            if shared.contains(p.index) && !own.contains(p.index) { return true }
+        }
+    }
+    false
+}
+
+fn write_own(mut w: Writer, c: Chart) {
+    let paired = false
+    for s in c.series { if s.paired { paired = true } }
+    for i in 0..c.series.len() {
+        let categories: Map<u64, u64> = Map.new()
+        let values: Map<u64, u64> = Map.new()
+        let indexes: Vec<u64> = []
+        for at in 0..c.series[i].categories.len() {
+            let index = c.series[i].categories[at].index
+            if !categories.contains(index) {
+                categories.insert(index, at)
+                indexes.push(index)
+            }
+        }
+        for at in 0..c.series[i].values.len() {
+            let index = c.series[i].values[at].index
+            if !values.contains(index) {
+                values.insert(index, at)
+                if !categories.contains(index) { indexes.push(index) }
+            }
+        }
+        indexes.sort()
+        for index in indexes {
+            if w.overflow { return }
+            w.row()
+            if categories.lookup(index) is .Some(at) {
+                w.cell(c.series[i].categories[at].value)
+            } else {
+                if paired { w.cell("") } else { w.cell(c.category(index)) }
+            }
+            w.cell(c.series[i].name)
+            if values.lookup(index) is .Some(at) { w.cell(c.series[i].values[at].value) } else { w.cell("") }
+            w.end_row()
+        }
+    }
+}
+
+fn lay_out(move title: str, move series: Vec<Series>, held: u64) -> Chart {
+    let all: Vec<u64> = []
+    let points: u64 = 0
+    let filled: Vec<u64> = []
+    let categories: Map<u64, str> = Map.new()
+    for i in 0..series.len() {
+        for p in series[i].categories {
+            all.push(p.index)
+            if !p.value.is_empty() && !categories.contains(p.index) { categories.insert(p.index, p.value.clone()) }
+        }
+        for p in series[i].values { all.push(p.index) }
+        points += series[i].values.len() + 1
+        if series[i].values.len() > 0 { filled.push(i) }
+    }
+    all.sort()
+    let places: Map<u64, u64> = Map.new()
+    let indexes: Vec<u64> = []
+    for index in all {
+        if !places.contains(index) {
+            places.insert(index, indexes.len())
+            indexes.push(index)
+        }
+    }
+    let mixed = differ(series, categories)
+    let long = mixed || series.len() * indexes.len() > points * CELLS_PER_POINT + FREE_POINTS
+    let rows: Vec<Vec<Entry>> = []
+    if !long {
+        for _ in indexes { rows.push([]) }
+        for column in 0..series.len() {
+            for point in 0..series[column].values.len() {
+                if places.lookup(series[column].values[point].index) is .Some(at) { rows[at].push(Entry { column, point }) }
+            }
+        }
+    }
+    Chart { held, title: move title, series: move series, long, mixed, filled: move filled, categories: move categories, indexes: move indexes, rows: move rows }
+}
+
+fn Chart.category(c: Chart, index: u64) -> view str {
+    if c.categories.get_view(index) is .Some(found) { found } else { "" }
+}
+
+fn write_long(mut w: Writer, c: Chart) {
+    for i in c.filled {
+        for p in c.series[i].values {
+            if w.overflow { return }
+            w.row()
+            w.cell(c.category(p.index))
+            w.cell(c.series[i].name)
+            w.cell(p.value)
+            w.end_row()
+        }
+    }
+}
+
+fn write_wide(mut w: Writer, c: Chart) {
+    for row in 0..c.indexes.len() {
+        if w.overflow { return }
+        w.row()
+        w.cell(c.category(c.indexes[row]))
+        let column: u64 = 0
+        for entry in c.rows[row] {
+            if entry.column < column { continue }
+            while column < entry.column { w.cell(""); column += 1 }
+            w.cell(c.series[entry.column].values[entry.point].value)
+            column += 1
+        }
+        while column < c.series.len() { w.cell(""); column += 1 }
+        w.end_row()
+    }
+}
+
+pub fn write_chart(mut w: Writer, c: Chart) {
+    w.heading(3, [Span { text: if c.title.is_empty() { "Chart" } else { "Chart: ${c.title}" }, href: "" }])
+    if c.series.len() == 0 { return }
+    w.table()
+    w.row()
+    w.cell("Category")
+    if c.long {
+        w.cell("Series")
+        w.cell("Value")
+    } else {
+        for s in c.series { w.cell(s.name) }
+    }
+    w.end_row()
+    if c.mixed { write_own(mut w, c) } else if c.long { write_long(mut w, c) } else { write_wide(mut w, c) }
+    w.end_table()
+}
+
+pub fn read_chart(move part: Part, limit: u64) -> Chart fails { xml.Error, zip.Error } {
+    if part.size() == 0 { return lay_out("", [], 0) }
+    let r = Reader.open(move part)
+    let out = chart_in(mut r, limit)?
+    r.drain()?
+    move out
+}
+
+fn chart_in(mut r: Reader, limit: u64) -> Chart fails { xml.Error, zip.Error } {
+    let title = ""
+    let all: Vec<Series> = []
+    let from_1904 = false
+    let held: u64 = 0
+    let depth: u64 = if r.child()? is .Some(_) { 1 } else { 0 }
+    while depth > 0 {
+        let .Some(e) = r.child()? else { depth -= 1; continue }
+        if r.is(e, "ser") {
+            all.push(read_series(mut r, from_1904, limit)?)
+        } else if r.is(e, "date1904") {
+            let flag = r.attr(e, "val") ?? "1"
+            from_1904 = flag == "1" || flag == "true"
+            r.skip()?
+        } else if r.is(e, "title") && depth == 2 {
+            title = read_label(mut r)?
+        } else if r.is(e, "chart") || r.is(e, "plotArea") || r.is(e, "AlternateContent") || r.is(e, "Fallback") || r.name(e).ends_with("Chart") {
+            depth += 1
+        } else {
+            r.skip()?
+        }
+    }
+    held = r.held
+    lay_out(move title, move all, held)
+}
+
+fn read_node(mut r: Reader, rel: Relations, mut blocks: Vec<Block>) fails { xml.Error, zip.Error } {
+    while r.child()? is .Some(e) {
+        if !r.is(e, "t") { r.skip()?; continue }
+        let lines: Vec<Line> = []
+        read_body(mut r, rel, mut lines)?
+        for line in lines { blocks.push(Block.Text { line: line.duplicate(), bulleted: true }) }
+    }
+}
+
+pub fn read_diagram(move part: Part, rel: Relations, mut blocks: Vec<Block>) fails { xml.Error, zip.Error } {
+    if part.size() == 0 { return }
+    let r = Reader.open(move part)
+    diagram_in(mut r, rel, mut blocks)?
+    r.drain()?
+}
+
+fn diagram_in(mut r: Reader, rel: Relations, mut blocks: Vec<Block>) fails { xml.Error, zip.Error } {
+    let .Some(_) = r.child()? else { return }
+    while r.child()? is .Some(section) {
+        if !r.is(section, "ptLst") { r.skip()?; continue }
+        while r.child()? is .Some(point) {
+            let kind = r.attr(point, "type") ?? "node"
+            if r.is(point, "pt") && (kind == "node" || kind == "asst") { read_node(mut r, rel, mut blocks)? } else { r.skip()? }
+        }
+    }
+}

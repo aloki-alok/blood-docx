@@ -24,10 +24,16 @@ pub struct Relations { pub targets: Map<str, str>, pub by_type: Vec<(str, str)> 
 
 pub struct ContentTypes { pub overrides: Map<str, str>, pub defaults: Map<str, str> }
 
-pub fn read_styles(raw: [u8]) -> Styles fails { xml.Error } {
+pub fn read_styles(move part: Part) -> Styles fails { xml.Error, zip.Error } {
+    if part.size() == 0 { return Styles { paragraph: Map.new(), run: Map.new(), table: Map.new(), numbering: Map.new() } }
+    let t = Tree.open(move part)
+    let out = styles_in(mut t)?
+    t.drain()?
+    move out
+}
+
+fn styles_in(mut t: Tree) -> Styles fails { xml.Error, zip.Error } {
     let out = Styles { paragraph: Map.new(), run: Map.new(), table: Map.new(), numbering: Map.new() }
-    if raw.len() == 0 { return move out }
-    let t = Tree.open(raw)
     if !t.enter_root()? { return move out }
     loop {
         let .Some(id) = t.step()? else { break }
@@ -51,10 +57,16 @@ pub fn read_styles(raw: [u8]) -> Styles fails { xml.Error } {
     move out
 }
 
-pub fn read_numbering(raw: [u8]) -> Numbering fails { xml.Error } {
+pub fn read_numbering(move part: Part) -> Numbering fails { xml.Error, zip.Error } {
+    if part.size() == 0 { return Numbering { nums: Map.new(), levels: Map.new(), links: Map.new(), known: Set.new(), by_style: Map.new() } }
+    let t = Tree.open(move part)
+    let out = numbering_in(mut t)?
+    t.drain()?
+    move out
+}
+
+fn numbering_in(mut t: Tree) -> Numbering fails { xml.Error, zip.Error } {
     let out = Numbering { nums: Map.new(), levels: Map.new(), links: Map.new(), known: Set.new(), by_style: Map.new() }
-    if raw.len() == 0 { return move out }
-    let t = Tree.open(raw)
     if !t.enter_root()? { return move out }
     loop {
         let .Some(id) = t.step()? else { break }
@@ -106,10 +118,16 @@ pub fn Numbering.find(n: Numbering, styles: Styles, num_id: str, level: str) -> 
     .None
 }
 
-pub fn read_relations(raw: [u8]) -> Relations fails { xml.Error } {
+pub fn read_relations(move part: Part) -> Relations fails { xml.Error, zip.Error } {
+    if part.size() == 0 { return Relations { targets: Map.new(), by_type: [] } }
+    let t = Tree.open(move part)
+    let out = relations_in(mut t)?
+    t.drain()?
+    move out
+}
+
+fn relations_in(mut t: Tree) -> Relations fails { xml.Error, zip.Error } {
     let out = Relations { targets: Map.new(), by_type: [] }
-    if raw.len() == 0 { return move out }
-    let t = Tree.open(raw)
     if !t.enter_root()? { return move out }
     loop {
         let .Some(id) = t.step()? else { break }
@@ -124,10 +142,16 @@ pub fn read_relations(raw: [u8]) -> Relations fails { xml.Error } {
     move out
 }
 
-pub fn read_types(raw: [u8]) -> ContentTypes fails { xml.Error } {
+pub fn read_types(move part: Part) -> ContentTypes fails { xml.Error, zip.Error } {
+    if part.size() == 0 { return ContentTypes { overrides: Map.new(), defaults: Map.new() } }
+    let t = Tree.open(move part)
+    let out = types_in(mut t)?
+    t.drain()?
+    move out
+}
+
+fn types_in(mut t: Tree) -> ContentTypes fails { xml.Error, zip.Error } {
     let out = ContentTypes { overrides: Map.new(), defaults: Map.new() }
-    if raw.len() == 0 { return move out }
-    let t = Tree.open(raw)
     if !t.enter_root()? { return move out }
     loop {
         let .Some(id) = t.step()? else { break }

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="235" viewBox="0 0 460 180" role="img" aria-label="Time to convert 1,785 Word files to Markdown: blood-docx 0.58 seconds, Xberg 1.80 seconds, markitdown 81.9 seconds" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+<style>.ink{fill:#17191e}.soft{fill:#555b67}.accent{fill:#5a1a22}.rest{fill:#b6bbc6}@media (prefers-color-scheme:dark){.ink{fill:#f4f5f7}.soft{fill:#a9afbb}.accent{fill:#c4515c}.rest{fill:#555b67}}</style>
+<text class="ink" x="0" y="18" font-size="18" font-weight="600">1,785 Word files to Markdown</text>
+<text class="soft" x="0" y="40" font-size="14">Python 3.13 on an Intel Core i5-11400H, lower is better</text>
+<text class="ink" x="0" y="84" font-size="16">blood-docx</text>
+<rect class="accent" x="100" y="64" width="2.1" height="28" rx="1.0"/>
+<text class="ink" x="110.1" y="84" font-size="16" font-weight="600">0.58 s</text>
+<text class="ink" x="0" y="126" font-size="16">Xberg</text>
+<rect class="rest" x="100" y="106" width="6.4" height="28" rx="3.2"/>
+<text class="ink" x="114.4" y="126" font-size="16" font-weight="600">1.80 s</text>
+<text class="ink" x="0" y="168" font-size="16">markitdown</text>
+<rect class="rest" x="100" y="148" width="290.0" height="28" rx="4.0"/>
+<text class="ink" x="398.0" y="168" font-size="16" font-weight="600">81.9 s</text>
+</svg>

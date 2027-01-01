@@ -2,6 +2,7 @@ out/
 node_modules/
 __pycache__/
 npm/wasm-inline.js
+npm/wasm-browser.js
 npm/LICENSE
 npm/THIRD_PARTY_NOTICES.md
 python/LICENSE
