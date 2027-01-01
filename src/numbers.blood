@@ -5,7 +5,7 @@ const LONGEST_NUMBER: u64 = 400
 const MOST_DIGITS: u64 = 15
 const MOST_DECIMALS: u64 = 30
 const LAST_DAY: u64 = 2_958_465
-const DAY_SECONDS: u64 = 86_400
+const DAY_MILLIS: u64 = 86_400_000
 const FRACTION_UNIT: u64 = 1_000_000_000_000
 
 pub struct Decimal { pub negative: bool, digits: Vec<u8>, point: i64 }
@@ -378,12 +378,17 @@ fn push_day(mut out: std.bytes.Bytes, serial: u64, from_1904: bool) {
     push_padded(mut out, day, 2)
 }
 
-fn push_clock(mut out: std.bytes.Bytes, seconds: u64) {
+fn push_clock(mut out: std.bytes.Bytes, millis: u64) {
+    let seconds = millis / 1000
     push_padded(mut out, seconds / 3600, 2)
     out.push_byte(':')
     push_padded(mut out, seconds / 60 % 60, 2)
     out.push_byte(':')
     push_padded(mut out, seconds % 60, 2)
+    if millis % 1000 > 0 {
+        out.push_byte('.')
+        push_padded(mut out, millis % 1000, 3)
+    }
 }
 
 fn moment(d: Decimal, kind: Shows, from_1904: bool) -> Option<str> {
@@ -398,22 +403,22 @@ fn moment(d: Decimal, kind: Shows, from_1904: bool) -> Option<str> {
     for i in 0..12 {
         fraction = fraction * 10 + (d.digit(-1 - i.to_i64()) - '0').to_u64()
     }
-    let seconds = (fraction * DAY_SECONDS + FRACTION_UNIT / 2) / FRACTION_UNIT
-    if seconds == DAY_SECONDS {
+    let millis = (fraction / 1000 * DAY_MILLIS + FRACTION_UNIT / 2000) / (FRACTION_UNIT / 1000)
+    if millis == DAY_MILLIS {
         days += 1
-        seconds = 0
+        millis = 0
     }
     if days > LAST_DAY { return .None }
     let out = std.bytes.Bytes.new()
     if kind == .Elapsed {
-        push_clock(mut out, days * DAY_SECONDS + seconds)
+        push_clock(mut out, days * DAY_MILLIS + millis)
     } else if kind == .Time || days == 0 && !from_1904 {
-        push_clock(mut out, seconds)
+        push_clock(mut out, millis)
     } else {
         push_day(mut out, days, from_1904)
-        if kind == .DateTime || seconds > 0 {
+        if kind == .DateTime || millis >= 1000 {
             out.push_byte(' ')
-            push_clock(mut out, seconds)
+            push_clock(mut out, millis)
         }
     }
     .Some(std.bytes.Bytes.into_str_lossy(move out))
