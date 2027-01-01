@@ -18,7 +18,7 @@ In Python, `blood_docx.convert_to_html` replaces `mammoth.convert_to_html`. The 
 
 ## How close is it?
 
-We ran both npm packages on 1,834 Word files and compared the HTML and every warning.
+I ran both npm packages on 1,834 Word files and compared the HTML and every warning.
 
 | Result | Files |
 |---|---|
@@ -28,10 +28,10 @@ We ran both npm packages on 1,834 Word files and compared the HTML and every war
 | Only mammoth reads it | 1 |
 | Different HTML | 1 |
 
-- The one different file stores its file names in a rare zip field that we ignore.
-- We also made 9,000 random documents, and 8,953 gave the same HTML. The other 47 mix things Word rarely writes.
+- The one different file stores its file names in a rare zip field that blood-docx ignores.
+- I also made 9,000 random documents, and 8,953 gave the same HTML. The other 47 mix things Word rarely writes.
 - mammoth's own test file for its public functions has 51 tests, and 44 pass. The other 7 test the missing functions and the wording of one warning.
-- mammoth for Python differs from mammoth for JavaScript on a few files, and we follow JavaScript. Against the Python one, 1,776 of 1,817 files give the same HTML.
+- mammoth for Python differs from mammoth for JavaScript on a few files, and blood-docx follows JavaScript. Against the Python one, 1,776 of 1,817 files give the same HTML.
 
 Times per file and memory are in the [benchmarks](../benchmarks/).
 
@@ -40,7 +40,7 @@ Times per file and memory are in the [benchmarks](../benchmarks/).
 - The options `transformDocument` and `prettyPrint` fail with an error.
 - `embedStyleMap` and `transforms` do not exist. In Python, `transform_document` and `embed_style_map` are missing.
 - `convertImage` must return HTML text, so wrap it in `images.imgElement` as mammoth's docs do.
-- `convertToMarkdown` is ours. It gives a different layout from mammoth's, the one markitdown uses.
+- `convertToMarkdown` does not follow mammoth. It uses markitdown's layout.
 - The warning for a broken style map line is worded differently.
 - A file with control characters in its text is refused here, and mammoth reads it.
 

@@ -14,7 +14,7 @@ npx blood-docx report.docx
 - **Markdown for agents.** The layout of [markitdown](https://github.com/microsoft/markitdown). On Word files it is about 111 times faster, keeps the spaces between words that markitdown drops, and turns equations into LaTeX.
 - **HTML for pages.** For Word files, the same HTML as [mammoth](https://github.com/mwilliamson/mammoth.js), about 15 times faster in Node.js and 24 times in Python.
 - **Numbers as stored.** Numbers keep every stored digit, up to 15, in the cell's own style, so ₹135.4567 stays ₹135.4567 when Excel shows ₹135.
-- **Safe with files from strangers.** Zip bombs and broken files are refused with an error, and we damaged thousands of files at random without a crash.
+- **Safe with files from strangers.** Zip bombs and broken files are refused with an error, and I damaged thousands of files at random without a crash.
 
 ## Install
 
@@ -62,7 +62,7 @@ The middle of five runs on an Intel Core i5-11400H with Linux. On an Apple M5 th
 
 ![Time to convert 1,789 Word files to HTML: blood-docx 0.46 s, mammoth 7.00 s](docs/speed.svg)
 
-**Is it fast because of Blood?** Mostly it's the design: it reads the file once and writes the result as it goes. We wrote [the same design in Rust](https://github.com/aloki-alok/blood-docx/tree/v0.1.0/rival-rust) to check, and it's a tie.
+**Is it fast because of Blood?** Mostly it's the design: it reads the file once and writes the result as it goes. I wrote [the same design in Rust](https://github.com/aloki-alok/blood-docx/tree/v0.1.0/rival-rust) to check, and it's a tie.
 
 The [benchmarks page](https://aloki-alok.github.io/blood-docx/benchmarks/) has the method, the memory use and where another tool wins.
 
@@ -116,4 +116,4 @@ The conversion rules, the built-in style map and the warning texts follow mammot
 
 ## Licence
 
-MIT. The code we build on is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). This project is not affiliated with Anomaly, who make Blood, or with Microsoft.
+MIT. The code it builds on is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). This project is not affiliated with Anomaly, who make Blood, or with Microsoft.

@@ -1,6 +1,6 @@
 ---
 title: Benchmarks: blood-docx, markitdown, Xberg and mammoth
-description: How fast blood-docx converts Word files next to markitdown, Xberg and mammoth, how we measured it, and where another tool wins.
+description: How fast blood-docx converts Word files next to markitdown, Xberg and mammoth, how I measured it, and where another tool wins.
 ---
 # Benchmarks
 
@@ -20,17 +20,17 @@ The gap to markitdown is wider in total because it slows down most on long files
 
 - **Files:** the test suites of mammoth, LibreOffice, Apache POI and pandoc. Only the {{files}} files that all three read count.
 - **Machine:** {{machine-detail}}.
-- **Method:** each tool runs in its own process and converts every file once. We add up the time per file, without the start of the process. We ran the race five times and show the middle value. Across the five, blood-docx took 0.51 to 0.55 s, Xberg 1.80 to 1.88 s and markitdown 82 to 93 s.
+- **Method:** each tool runs in its own process and converts every file once. I add up the time per file, without the start of the process. I ran the race five times and show the middle value. Across the five, blood-docx took 0.51 to 0.55 s, Xberg 1.80 to 1.88 s and markitdown 82 to 93 s.
 - **Versions:** {{versions}}.
 - **Run it yourself:** `python bench/speed-all-files.py files.txt` in the [repository](https://github.com/aloki-alok/blood-docx). The text file holds one .docx path per line.
 
-Xberg's Markdown is a little different from ours, so that race is not for identical output.
+Xberg's Markdown is a little different from blood-docx's, so that race is not for identical output.
 
 On an Apple M5 laptop, with a 30 KB document full of tables, the blood-docx process uses 43 MB of memory and markitdown uses 450 MB.
 
 ## Excel and PowerPoint, in Python
 
-The times above are for Word files. We have not published times for Excel or PowerPoint yet.
+The times above are for Word files. I have not published times for Excel or PowerPoint yet.
 
 | | Excel | PowerPoint |
 |---|---|---|
@@ -61,7 +61,7 @@ These times come from an Apple M5 laptop.
 
 Mostly it is the design. blood-docx reads the file once and writes the result as it goes. mammoth builds several trees in memory.
 
-We wrote [the same design in Rust](https://github.com/aloki-alok/blood-docx/tree/v0.1.0/rival-rust) to check. On 7 files Rust takes 0.97 of Blood's time, which is a tie.
+I wrote [the same design in Rust](https://github.com/aloki-alok/blood-docx/tree/v0.1.0/rival-rust) to check. On 7 files Rust takes 0.97 of Blood's time, which is a tie.
 
 | | Who wins |
 |---|---|

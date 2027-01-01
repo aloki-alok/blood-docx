@@ -20,9 +20,9 @@ $$\sum_{i=1}^{n} x_{i}$$
 
 KaTeX, MathJax, Jupyter, Obsidian and GitHub all read this, and so do language models.
 
-## How we checked it
+## How I checked it
 
-46 files in the LibreOffice, Apache POI and pandoc test suites hold equations. We converted them and gave every equation to KaTeX, which refuses LaTeX that is not valid.
+46 files in the LibreOffice, Apache POI and pandoc test suites hold equations. I converted them and gave every equation to KaTeX, which refuses LaTeX that is not valid.
 
 | | blood-docx | markitdown 0.1.10 |
 |---|---|---|
@@ -30,7 +30,7 @@ KaTeX, MathJax, Jupyter, Obsidian and GitHub all read this, and so do language m
 | Equations KaTeX refuses | 0 | 2 |
 | Files where no equation came out | 1 | 8 |
 
-- The one file without equations has broken XML, and we refuse it.
+- The one file without equations has broken XML, and blood-docx refuses it.
 - In 21 of markitdown's equations the underscore is escaped, so `x_{i}` turns into `x\_{i}`. KaTeX accepts that, but shows an underscore instead of a subscript.
 
 ## What it covers

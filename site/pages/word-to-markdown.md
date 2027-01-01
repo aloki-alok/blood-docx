@@ -24,7 +24,7 @@ A search for "production" misses the first one, and a model has to guess at the 
 
 ## How close is it to markitdown?
 
-We ran both on 1,817 Word files from the test suites of mammoth, LibreOffice, Apache POI and pandoc.
+I ran both on 1,817 Word files from the test suites of mammoth, LibreOffice, Apache POI and pandoc.
 
 | Result | Files |
 |---|---|
