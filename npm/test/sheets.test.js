@@ -220,3 +220,20 @@ test("a shared formula with no saved value is reported", async () => {
   assert.match(value, /=1\+1/);
   assert.deepEqual(messages, [{ type: "warning", message: 'Sheet "s": 2 cells hold a shared formula with no saved value and show nothing' }]);
 });
+
+test("a negative in an empty format section shows nothing, as in Excel", async () => {
+  const codes = [";;;", "0;;", '#,##0;;"-"', "0;[Red]"];
+  const rows = codes.map((_, i) => row(inline("x"), number("-5", i + 1))).join("");
+  const file = one(rows, { formats: codes.map((code, i) => [200 + i, code]), styles: [0, ...codes.map((_, i) => 200 + i)] });
+  const { value } = await extractRawText({ buffer: file });
+  assert.equal(value.split("\n").slice(1).join("\n").replace(/\s+/g, ""), "xxxx");
+});
+
+test("a section with no number in it gets no minus", () => shows([
+  ['"Yes";"Yes";"No"', "-1", "Yes"],
+  ['"on";"on"', "-1", "on"],
+  ['[>100]"big";"small"', "-5", "small"],
+  ['0 "DR";0 "DR"', "-2", "-2 DR"],
+  ['General" kg";General" kg"', "-2", "-2 kg"],
+  ['"#";"#"', "-2", "#"],
+]));

@@ -526,7 +526,7 @@ fn number(s: Section, given: Decimal, signed: bool) -> str {
             }
         }
         let body = std.bytes.Bytes.into_str_lossy(move out)
-        return if signed { "-$body" } else { body }
+        return if signed && written { "-$body" } else { body }
     }
     d.negative = false
     if d.digits.len() > 0 { d.point += 2 * std.num.min(s.percents, 8).to_i64() - 3 * std.num.min(s.scale, 8) }
@@ -618,6 +618,7 @@ pub fn NumberFormat.show(f: NumberFormat, d: Decimal, from_1904: bool) -> str {
         f.choose_by_sign(d)
     }
     let section = choice.section
+    if d.negative && f.sections.len() > 1 && f.sections[section].kind == .Number && f.sections[section].tokens.len() == 0 { return "" }
     let shown = match f.sections[section].kind {
         .General => general(d),
         .Number => number(f.sections[section], d, choice.minus),
