@@ -11,8 +11,8 @@ uvx blood-docx report.docx
 npx blood-docx report.docx
 ```
 
-- **Markdown for agents.** The layout of [markitdown](https://github.com/microsoft/markitdown). On Word files it is about 111 times faster, keeps the spaces between words that markitdown drops, and turns equations into LaTeX.
-- **HTML for pages.** For Word files, the same HTML as [mammoth](https://github.com/mwilliamson/mammoth.js), about 13 times faster in Node.js and 24 times in Python.
+- **Markdown for agents.** The layout of [markitdown](https://github.com/microsoft/markitdown). On Word files it is about 83 times faster, keeps the spaces between words that markitdown drops, and turns equations into LaTeX.
+- **HTML for pages.** For Word files, the same HTML as [mammoth](https://github.com/mwilliamson/mammoth.js), about 13 times faster in Node.js and 37 times in Python.
 - **Numbers as stored.** Numbers keep every stored digit, up to 15, in the cell's own style, so ₹135.4567 stays ₹135.4567 when Excel shows ₹135.
 - **Safe with files from strangers.** Zip bombs and broken files are refused with an error, and I damaged thousands of files at random without a crash.
 
@@ -50,15 +50,15 @@ Coming from mammoth? Change the `require` line. The function names and most opti
 
 ## How fast is it?
 
-![Time to convert 1,785 Word files to Markdown: blood-docx 0.54 s, Xberg 1.80 s, markitdown 89.7 s](docs/markdown-speed.svg)
+![Time to convert 1,785 Word files to Markdown: blood-docx 0.58 s, Xberg 1.80 s, markitdown 81.9 s](docs/markdown-speed.svg)
 
 | Word to Markdown, in Python | 1,785 files | On the middle file |
 |---|---|---|
-| blood-docx | 0.54 s | |
-| [Xberg](https://github.com/xberg-io/xberg), written in Rust | 1.80 s | 3.3 times as long |
-| [markitdown](https://github.com/microsoft/markitdown), by Microsoft | 89.7 s | 111 times as long |
+| blood-docx | 0.58 s | |
+| [Xberg](https://github.com/xberg-io/xberg), written in Rust | 1.80 s | 3.1 times as long |
+| [markitdown](https://github.com/microsoft/markitdown), by Microsoft | 81.9 s | 83 times as long |
 
-The middle of five runs on an Intel Core i5-11400H with Linux. On an Apple M5 the middle file took markitdown 66 to 79 times as long. In the same race, 900 Excel files take blood-docx 0.77 s, Xberg 4.39 s and markitdown 128 s. 755 PowerPoint files take 0.16 s, 0.68 s and 8.7 s.
+The middle of at least five runs on an Intel Core i5-11400H with Linux. In the same race, 900 Excel files take blood-docx 0.77 s, Xberg 4.39 s and markitdown 128 s. 755 PowerPoint files take 0.16 s, 0.68 s and 8.7 s.
 
 ![Time to convert 1,789 Word files to HTML: blood-docx 0.61 s, mammoth 8.45 s](docs/speed.svg)
 

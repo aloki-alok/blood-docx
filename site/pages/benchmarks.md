@@ -16,11 +16,11 @@ Converting {{files}} Word files to Markdown takes blood-docx {{ours}} seconds, X
 | [Xberg](https://github.com/xberg-io/xberg), written in Rust | {{xberg}} s, {{xberg-times}} times as long | {{xberg-middle}} times as long |
 | [markitdown](https://github.com/microsoft/markitdown), by Microsoft | {{markitdown}} s, {{markitdown-times}} times as long | {{markitdown-middle}} times as long |
 
-The gap to markitdown is wider in total because it slows down most on long files with tables. On an Apple M5 laptop the middle file took markitdown 66 to 79 times as long.
+The gap to markitdown is wider in total because it slows down most on long files with tables.
 
 - **Files:** the test suites of mammoth, LibreOffice, Apache POI and pandoc. Only the {{files}} files that all three read count.
 - **Machine:** {{machine-detail}}.
-- **Method:** each tool runs in its own process and converts every file once. I add up the time per file, without the start of the process. I ran the race five times and show the middle value. Across the five, blood-docx took 0.51 to 0.55 s, Xberg 1.80 to 1.88 s and markitdown 82 to 93 s.
+- **Method:** each tool runs in its own process and converts every file once. I add up the time per file, without the start of the process. In five rounds, blood-docx ran 15 times, Xberg 10 times and markitdown 5 times, and I show the middle value. blood-docx took 0.55 to 0.63 s, Xberg 1.73 to 1.92 s and markitdown 81 to 83 s.
 - **Versions:** {{versions}}.
 - **Run it yourself:** `python bench/speed-all-files.py files.txt` in the [repository](https://github.com/aloki-alok/blood-docx). The text file holds one .docx path per line.
 
@@ -77,4 +77,4 @@ So Blood is not faster than Rust. Xberg is a different program, so its race says
 
 - **File types.** blood-docx reads Word, Excel (.xlsx, .xlsm) and PowerPoint (.pptx). It does not read PDF, .xls, .ppt, .xlsb or encrypted files. markitdown and Xberg also read PDF and more.
 - **Download size in the browser.** A bundled page downloads 215 KB gzipped, down from 449 KB in 0.1.0. mammoth is 100 KB.
-- **Python on Windows.** blood-docx runs WebAssembly there. The middle result is still about 10 times faster than mammoth, but on some files the first call is slower.
+- **Python on Windows.** blood-docx runs WebAssembly there. I timed that engine on Linux: the middle result is about 11 times faster than mammoth, against 37 times for native code. The first call in a process can be slower than mammoth.
