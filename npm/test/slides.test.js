@@ -65,6 +65,12 @@ test("a chart shows its title and saved data as a table", async () => {
   assert.equal(await markdown(file), "<!-- Slide number: 1 -->\n### Chart: Sales\n| Category | 2026 |\n| --- | --- |\n| East | 50% |\n| West | 25% |");
 });
 
+test("a chart that counts from 1904 reads its dates from 1904", async () => {
+  const dated = `<c:chartSpace xmlns:c="urn:c"><c:date1904 val="1"/><c:chart><c:plotArea><c:lineChart><c:ser><c:cat><c:numRef><c:numCache><c:formatCode>m/d/yyyy</c:formatCode>${points(["43538"])}</c:numCache></c:numRef></c:cat><c:val><c:numLit>${points(["1"])}</c:numLit></c:val></c:ser></c:lineChart></c:plotArea></c:chart></c:chartSpace>`;
+  const file = pptx([{ shapes: frame('<c:chart xmlns:c="urn:c" r:id="c"/>'), links: [["c", "chart", "../charts/chart1.xml"]] }], { parts: { "ppt/charts/chart1.xml": dated } });
+  assert.match(await markdown(file), /\| 2023-03-15 \| 1 \|/);
+});
+
 test("the words inside a diagram are read", async () => {
   const data = `<dgm:dataModel xmlns:dgm="urn:d" xmlns:a="urn:a"><dgm:ptLst><dgm:pt type="doc"><dgm:t><a:p/></dgm:t></dgm:pt><dgm:pt><dgm:t><a:bodyPr/><a:p><a:r><a:t>plan</a:t></a:r></a:p></dgm:t></dgm:pt><dgm:pt type="pres"><dgm:t><a:p><a:r><a:t>layout</a:t></a:r></a:p></dgm:t></dgm:pt><dgm:pt><dgm:t><a:p><a:r><a:t>ship</a:t></a:r></a:p></dgm:t></dgm:pt></dgm:ptLst></dgm:dataModel>`;
   const file = pptx([{ shapes: frame('<dgm:relIds xmlns:dgm="urn:d" r:dm="d"/>'), links: [["d", "diagramData", "../diagrams/data1.xml"]] }], { parts: { "ppt/diagrams/data1.xml": data } });

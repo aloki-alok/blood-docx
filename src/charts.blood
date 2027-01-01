@@ -12,7 +12,7 @@ struct Point { index: u64, value: str }
 
 struct Series { name: str, categories: Vec<Point>, values: Vec<Point> }
 
-fn read_points(mut r: Reader, mut out: Vec<Point>) fails { xml.Error } {
+fn read_points(mut r: Reader, from_1904: bool, mut out: Vec<Point>) fails { xml.Error } {
     let code = "General"
     let format = read_format(code)
     let numeric = false
@@ -29,7 +29,7 @@ fn read_points(mut r: Reader, mut out: Vec<Point>) fails { xml.Error } {
                 if r.is(v, "v") { text = r.text()? } else { r.skip()? }
             }
             if numeric {
-                if read_decimal(text) is .Some(d) { text = format.show(d, false) }
+                if read_decimal(text) is .Some(d) { text = format.show(d, from_1904) }
             }
             out.push(Point { index, value: label(move text) })
         } else {
@@ -60,15 +60,15 @@ fn read_label(mut r: Reader) -> str fails { xml.Error } {
     std.bytes.Bytes.into_str_lossy(move out)
 }
 
-fn read_series(mut r: Reader) -> Series fails { xml.Error } {
+fn read_series(mut r: Reader, from_1904: bool) -> Series fails { xml.Error } {
     let s = Series { name: "", categories: [], values: [] }
     while r.child()? is .Some(e) {
         if r.is(e, "tx") {
             s.name = label(read_label(mut r)?)
         } else if r.is(e, "cat") || r.is(e, "xVal") {
-            read_points(mut r, mut s.categories)?
+            read_points(mut r, from_1904, mut s.categories)?
         } else if r.is(e, "val") || r.is(e, "yVal") {
-            read_points(mut r, mut s.values)?
+            read_points(mut r, from_1904, mut s.values)?
         } else {
             r.skip()?
         }
@@ -127,13 +127,18 @@ fn chart_rows(all: Vec<Series>) -> Vec<Vec<str>> {
 pub fn read_chart(raw: [u8]) -> Block fails { xml.Error } {
     let title = ""
     let all: Vec<Series> = []
+    let from_1904 = false
     if raw.len() > 0 {
         let r = Reader.open(raw)
         let depth: u64 = if r.child()? is .Some(_) { 1 } else { 0 }
         while depth > 0 {
             let .Some(e) = r.child()? else { depth -= 1; continue }
             if r.is(e, "ser") {
-                all.push(read_series(mut r)?)
+                all.push(read_series(mut r, from_1904)?)
+            } else if r.is(e, "date1904") {
+                let flag = r.attr(e, "val") ?? "1"
+                from_1904 = flag == "1" || flag == "true"
+                r.skip()?
             } else if r.is(e, "title") && depth == 2 {
                 title = read_label(mut r)?
             } else if r.is(e, "chart") || r.is(e, "plotArea") || r.is(e, "AlternateContent") || r.is(e, "Fallback") || r.name(e).ends_with("Chart") {
