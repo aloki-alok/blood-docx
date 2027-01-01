@@ -9,13 +9,13 @@ _WRITERS = {"markdown": convert_to_markdown, "html": convert_to_html, "text": ex
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        prog="blood-docx", description="Turn a Word file into Markdown, HTML or plain text."
+        prog="blood-docx", description="Turn a Word, Excel or PowerPoint file into Markdown, HTML or plain text."
     )
     kinds = parser.add_mutually_exclusive_group()
     for kind in _WRITERS:
         kinds.add_argument(f"--{kind}", dest="kind", action="store_const", const=kind, default="markdown")
     parser.add_argument("-o", dest="output", type=Path, help="write to this file instead of the screen")
-    parser.add_argument("file", help="a .docx file, or - to read from standard input")
+    parser.add_argument("file", help="a .docx, .xlsx or .pptx file, or - to read from standard input")
     options = parser.parse_args()
     try:
         result = _WRITERS[options.kind](sys.stdin.buffer if options.file == "-" else options.file)

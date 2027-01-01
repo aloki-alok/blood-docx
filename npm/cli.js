@@ -3,7 +3,9 @@
 const fs = require("fs");
 const { convertToMarkdown, convertToHtml, extractRawText } = require("./index.js");
 
-const USAGE = `Usage: blood-docx [--markdown | --html | --text] [-o <output file>] <file.docx>
+const USAGE = `Usage: blood-docx [--markdown | --html | --text] [-o <output file>] <file>
+
+Reads Word (.docx), Excel (.xlsx) and PowerPoint (.pptx) files.
 
 Writes Markdown unless you ask for HTML or plain text. Use - to read from standard input.`;
 const WRITERS = { "--markdown": convertToMarkdown, "--html": convertToHtml, "--text": extractRawText };
