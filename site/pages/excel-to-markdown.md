@@ -44,6 +44,5 @@ A few cells come out differently from the way Excel shows them:
 - A fraction format with a percent sign or scaling commas gives the stored number. So does a format with more than 8 of those signs.
 - A shared formula cell with no saved value stays empty, and you get a warning.
 - Cells past column XFD or row 1,048,576 are left out.
-- Bubble sizes in bubble charts are left out.
 
 The [docs](../docs/) show how to call it from Python and Node.js.

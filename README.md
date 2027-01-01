@@ -83,7 +83,7 @@ Most of the 66 are equations, or spaces that markitdown drops. The [mammoth](htt
 - It skips comments, and charts inside Excel files. For Word files, a style map can add comments to the HTML.
 - A bundled web page downloads 196 KB gzipped, against 100 KB for mammoth. It needs Chrome 103, Firefox 113, Safari 16.4 or newer.
 - A fraction format prints a fraction only when it is exact. A format that would show nothing gives the stored number. A zero in a format such as `$#` comes out as `$0`.
-- Cells past Excel's last column or row are left out, and so are bubble sizes in charts. The [docs](https://aloki-alok.github.io/blood-docx/docs/) list every number case.
+- Cells past Excel's last column or row are left out, and so are bubble sizes in PowerPoint charts. The [docs](https://aloki-alok.github.io/blood-docx/docs/) list every number case.
 - It refuses a file if one part is over 256 MB unpacked, or all parts together are over 2 GB (1 GB for Excel and PowerPoint). It also refuses XML that nests too deep.
 - An Excel or PowerPoint file is refused if a sheet has more than 4,000,000 filled cells, or if its output passes 256 MB.
 - Python runs native code on macOS 15 or later, and on Linux with glibc 2.28 or later. Windows runs WebAssembly. Elsewhere, install `blood-docx[wasm]`.
