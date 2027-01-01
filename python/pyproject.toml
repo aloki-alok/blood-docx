@@ -5,13 +5,13 @@ build-backend = "hatchling.build"
 [project]
 name = "blood-docx"
 version = "0.2.0"
-description = "Word .docx to Markdown and HTML, fast. Same Markdown layout as markitdown, same HTML as mammoth, equations as LaTeX."
+description = "Word, Excel and PowerPoint to Markdown and HTML, fast. Word HTML matches mammoth, Markdown follows markitdown, equations as LaTeX."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 authors = [{ name = "Alok Ranjan" }]
-keywords = ["docx", "word", "markdown", "html", "mammoth", "markitdown", "latex", "llm", "rag"]
+keywords = ["docx", "word", "xlsx", "excel", "pptx", "powerpoint", "markdown", "html", "mammoth", "markitdown", "latex", "llm", "rag"]
 dependencies = ["wasmtime>=45; sys_platform == 'win32'"]
 classifiers = [
     "Development Status :: 4 - Beta",
