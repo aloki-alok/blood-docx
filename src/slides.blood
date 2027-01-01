@@ -1,6 +1,6 @@
 namespace blood_docx
 
-struct Deck { package: Package, seen: Set<str> }
+struct Deck { package: Package, seen: Set<str>, charts: Vec<Chart>, held: u64 }
 
 struct Line { spans: Vec<Span>, level: u64, explicit: bool, ordered: bool, plain: bool }
 
@@ -14,7 +14,7 @@ enum Block {
     Title { spans: Vec<Span> },
     Text { line: Line, bulleted: bool },
     Grid { rows: Vec<Vec<str>> },
-    Graph { title: str, rows: Vec<Vec<str>> },
+    Graph { chart: u64 },
     Image { alt: str, name: str },
     Break,
 }
@@ -41,6 +41,8 @@ fn read_run(mut r: Reader, rel: Relations, mut line: Line) fails { xml.Error } {
             r.skip()?
         }
     }
+    r.held += href.len() + text.len()
+    if r.held > MAX_WRITTEN { fail xml.Error.TooLarge { at: 0, cap: MAX_WRITTEN } }
     if text.len() > 0 { line.spans.push(Span { text: std.bytes.Bytes.into_str_lossy(move text), href: move href }) }
 }
 
@@ -162,7 +164,13 @@ fn place_shape(mut deck: Deck, path: str, rel: Relations, move shape: Figure, mu
     if shape.grid.len() > 0 { blocks.push(Block.Grid { rows: std.mem.take(mut shape.grid) }) }
     if !shape.chart.is_empty() {
         let found = target_of(rel, path, shape.chart)
-        if deck.seen.insert(found.clone()) { blocks.push(read_chart(deck.package.take(found)?)?) }
+        if deck.seen.insert(found.clone()) {
+            let raw = deck.package.take(found)?
+            let chart = read_chart(raw, MAX_WRITTEN - deck.held)?
+            deck.held += chart.held
+            blocks.push(Block.Graph { chart: deck.charts.len() })
+            deck.charts.push(move chart)
+        }
     }
     if !shape.diagram.is_empty() {
         let found = target_of(rel, path, shape.diagram)
@@ -237,15 +245,12 @@ fn write_line(mut w: Writer, line: Line, bulleted: bool) {
     }
 }
 
-fn write_block(mut w: Writer, block: Block) {
+fn write_block(mut w: Writer, charts: Vec<Chart>, block: Block) {
     match block {
         .Title { spans } => w.heading(1, spans),
         .Text { line, bulleted } => write_line(mut w, line, bulleted),
         .Grid { rows } => write_rows(mut w, rows),
-        .Graph { title, rows } => {
-            w.heading(3, [Span { text: if title.is_empty() { "Chart" } else { "Chart: $title" }, href: "" }])
-            write_rows(mut w, rows)
-        },
+        .Graph { chart } => write_chart(mut w, charts[chart]),
         .Image { alt, name } => w.picture(alt, name),
         .Break => w.close_lists(),
     }
@@ -280,10 +285,10 @@ fn is_title(block: Block) -> bool {
 fn write_slide(mut deck: Deck, path: str, mut w: Writer) fails { zip.Error, xml.Error, NotWord } {
     let rel = related(mut deck.package, path)?
     let blocks = read_blocks(mut deck, path, rel, deck.package.take(path)?)?
-    for block in blocks { if is_title(block) && !w.overflow { write_block(mut w, block) } }
+    for block in blocks { if is_title(block) && !w.overflow { write_block(mut w, deck.charts, block) } }
     for block in blocks {
         if w.overflow { break }
-        if !is_title(block) { write_block(mut w, block) }
+        if !is_title(block) { write_block(mut w, deck.charts, block) }
     }
     w.close_lists()
     write_notes_of(mut deck, target_of_kind(rel, path, "/notesSlide"), mut w)?
@@ -310,7 +315,7 @@ fn read_order(raw: [u8]) -> Vec<str> fails { xml.Error } {
 pub fn write_slides(move package: Package, main: str, mut w: Writer) fails { zip.Error, xml.Error, NotWord } {
     let rel = related(mut package, main)?
     let order = read_order(package.take(main)?)?
-    let deck = Deck { package: move package, seen: Set.new() }
+    let deck = Deck { package: move package, seen: Set.new(), charts: [], held: 0 }
     for i in 0..order.len() {
         if w.overflow { break }
         let path = target_of(rel, main, order[i])

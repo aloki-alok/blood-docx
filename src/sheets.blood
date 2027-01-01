@@ -4,6 +4,8 @@ const LAST_ROW: u64 = 1_048_576
 const LAST_COLUMN: u64 = 16_384
 const FREE_CELLS: u64 = 100_000
 const CELLS_PER_VALUE: u64 = 64
+const LEAST_CELL_BYTES: u64 = 4
+const MOST_CELLS: u64 = 4_000_000
 
 enum Value { Shared { index: u64 }, Own { text: str } }
 
@@ -190,8 +192,9 @@ fn text_of_value(book: Book, cell: Filled) -> view str {
     }
 }
 
-fn read_cells(book: Book, mut r: Reader) -> Vec<Filled> fails { xml.Error } {
+fn read_cells(book: Book, mut r: Reader, mut w: Writer) -> Vec<Filled> fails { xml.Error } {
     let cells: Vec<Filled> = []
+    let held: u64 = 0
     let row: u64 = 0
     while r.child()? is .Some(line) {
         if !r.is(line, "row") { r.skip()?; continue }
@@ -205,7 +208,13 @@ fn read_cells(book: Book, mut r: Reader) -> Vec<Filled> fails { xml.Error } {
             let value = read_cell(book, mut r, e)?
             if place.row > LAST_ROW || place.column > LAST_COLUMN { continue }
             let cell = Filled { row: place.row, column: place.column, value: move value }
-            if !text_of_value(book, cell).is_empty() { cells.push(move cell) }
+            if text_of_value(book, cell).is_empty() { continue }
+            held += text_of_value(book, cell).len() + LEAST_CELL_BYTES
+            if held > w.room_left() || cells.len() >= MOST_CELLS {
+                w.overflow = true
+                return []
+            }
+            cells.push(move cell)
         }
     }
     move cells
@@ -331,8 +340,9 @@ fn write_sheet(book: Book, name: str, raw: [u8], mut w: Writer) fails { xml.Erro
     if !r.is(root, "worksheet") && !r.is(root, "macrosheet") { return }
     let cells: Vec<Filled> = []
     while r.child()? is .Some(section) {
-        if r.is(section, "sheetData") { cells = read_cells(book, mut r)? } else { r.skip()? }
+        if r.is(section, "sheetData") { cells = read_cells(book, mut r, mut w)? } else { r.skip()? }
     }
+    if w.overflow { return }
     w.heading(2, [Span { text: name.clone(), href: "" }])
     if cells.len() == 0 { return }
     let order: Vec<u64> = []

@@ -2,6 +2,8 @@ namespace blood_docx
 
 const LONGEST_CODE: u64 = 255
 const LONGEST_NUMBER: u64 = 400
+const MOST_WHOLE_DIGITS: i64 = 310
+const MOST_LEADING_ZEROS: i64 = 330
 const MOST_DIGITS: u64 = 15
 const MOST_DECIMALS: u64 = 30
 const LAST_DAY: u64 = 2_958_465
@@ -53,6 +55,7 @@ pub fn read_decimal(text: str) -> Option<Decimal> {
         point = if down { point - power } else { point + power }
     }
     if digits.len() == 0 { point = 0 }
+    if point > MOST_WHOLE_DIGITS || point < -MOST_LEADING_ZEROS { return .None }
     .Some(Decimal { negative: negative && digits.len() > 0, digits: move digits, point })
 }
 
@@ -461,10 +464,12 @@ fn shape_of(s: Section) -> Shape {
     shape
 }
 
-fn digit_text(d: Decimal, place: u64) -> str {
-    let digit = std.bytes.Bytes.new()
-    digit.push_byte(d.digit(place.to_i64()))
-    std.bytes.Bytes.into_str_lossy(move digit)
+fn push_reversed(mut backwards: Vec<u8>, text: str) {
+    let at = text.len()
+    while at > 0 {
+        at -= 1
+        backwards.push(text.byte(at))
+    }
 }
 
 fn push_whole(mut out: std.bytes.Bytes, s: Section, shape: Shape, d: Decimal) {
@@ -475,11 +480,11 @@ fn push_whole(mut out: std.bytes.Bytes, s: Section, shape: Shape, d: Decimal) {
         if s.tokens[i].slot == .Zero || s.tokens[i].slot == .Hash { first = i }
     }
     let count = std.num.max(if d.point > 0 { d.point.to_u64() } else { 0 }, shape.least_whole)
-    let parts: Vec<str> = []
+    let backwards: Vec<u8> = []
     let used: u64 = 0
     if shape.whole == 0 {
         while used < count {
-            parts.push(digit_text(d, used))
+            backwards.push(d.digit(used.to_i64()))
             used += 1
         }
     }
@@ -488,20 +493,20 @@ fn push_whole(mut out: std.bytes.Bytes, s: Section, shape: Shape, d: Decimal) {
         i -= 1
         let slot = s.tokens[i].slot
         if slot == .Literal {
-            parts.push(s.tokens[i].text.clone())
+            push_reversed(mut backwards, s.tokens[i].text)
         } else if slot == .Zero || slot == .Hash {
             let take = if i == first { count - used } else { std.num.min(1, count - used) }
             for _ in 0..take {
-                if s.thousands && used > 0 && used % 3 == 0 { parts.push(",") }
-                parts.push(digit_text(d, used))
+                if s.thousands && used > 0 && used % 3 == 0 { backwards.push(',') }
+                backwards.push(d.digit(used.to_i64()))
                 used += 1
             }
         }
     }
-    let at = parts.len()
+    let at = backwards.len()
     while at > 0 {
         at -= 1
-        out.push_str(parts[at])
+        out.push_byte(backwards[at])
     }
 }
 

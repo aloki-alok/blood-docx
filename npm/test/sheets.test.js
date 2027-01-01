@@ -182,3 +182,8 @@ test("a stored time keeps its milliseconds", () => shows([
   ["h:mm:ss", "0.999999999", "00:00:00"],
   ["h:mm:ss", "0.50000000001", "12:00:00"],
 ]));
+
+test("a number too large to be real is kept as it was stored", () => shows([
+  ["0", "1e4000", "1e4000"],
+  ["0", "1e-4000", "1e-4000"],
+]));

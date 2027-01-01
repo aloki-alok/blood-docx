@@ -4,6 +4,7 @@ pub struct Reader {
     scan: xml.Scanner
     priv open: Vec<xml.Token>
     priv hollow: bool
+    pub held: u64
 }
 
 pub fn Reader.open(raw: [u8]) -> Reader {
@@ -11,7 +12,7 @@ pub fn Reader.open(raw: [u8]) -> Reader {
     let scan = xml.Scanner.with_options(opts)
     scan.push(if raw.len() >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF { raw[3..raw.len()] } else { raw })
     scan.finish()
-    Reader { scan: move scan, open: [], hollow: false }
+    Reader { scan: move scan, open: [], hollow: false, held: 0 }
 }
 
 priv fn closes(r: Reader, end: xml.Token) -> bool {

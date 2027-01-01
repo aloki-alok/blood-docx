@@ -24,6 +24,14 @@ const CASES = {
   "row and column numbers past every limit": () => sheet(`<row r="18446744073709551615"><c r="ZZZZZZZZZZZZZZZZ99999999999999999999"><v>1</v></c><c><v>2</v></c></row><row><c><v>3</v></c></row>`),
   "numbers with absurd exponents and lengths": () => sheet(row(number("1e999999999"), number("-1e-999999999"), number("9".repeat(1e6)), number("1e400"), number("1e-400"), number("1e400", 1), number("1e400", 2), number("NaN", 1), number(".e.", 1)), { styles: [0, 14, 10] }),
   "a number format of 1 MB used 10,000 times": () => sheet(many(1e4, (i) => row(number(i, 1))), { styles: [0, 200], formats: [[200, '"' + "y".repeat(1e6) + '"0']] }),
+  "200,000 numbers of 4,000 digits": () => sheet(many(2000, () => row('<c s="1"><v>1e4000</v></c>'.repeat(100))), { styles: [0, 1] }),
+  "200,000 numbers of 300 digits": () => sheet(many(2000, () => row('<c s="1"><v>1e300</v></c>'.repeat(100))), { styles: [0, 4] }),
+  "a format of 255 text signs on 200,000 cells": () => sheet(many(2000, () => row('<c s="1"><v>1.23456789012345E-7</v></c>'.repeat(100))), { styles: [0, 200], formats: [[200, "@".repeat(255)]] }),
+  "a format of 250 words on 2,000,000 cells": () => sheet(many(2e4, () => row('<c s="1"><v>1</v></c>'.repeat(100))), { styles: [0, 200], formats: [[200, '"' + "w".repeat(250) + '"0']] }),
+  "a 4,096 letter series name over 200,000 points": () => withChart(frame(chartFrame), chartPart(`<c:ser><c:tx><c:v>${"n".repeat(4096)}</c:v></c:tx><c:val><c:numLit>${many(2e5, point)}</c:numLit></c:val></c:ser>` + "<c:ser></c:ser>".repeat(20))),
+  "200,000 chart points under a long format": () => withChart(frame(chartFrame), chartPart(`<c:ser><c:val><c:numRef><c:numCache><c:formatCode>"${"w".repeat(250)}"0</c:formatCode>${many(2e5, point).repeat(8)}</c:numCache></c:numRef></c:val></c:ser>`)),
+  "8,000,000 one letter cells": () => sheet(many(8e4, () => row('<c><v>1</v></c>'.repeat(100)))),
+  "4,000,000 chart points with no text": () => withChart(frame(chartFrame), chartPart(`<c:ser><c:val><c:numLit>${'<c:pt idx="1"/>'.repeat(4e6)}</c:numLit></c:val></c:ser>`)),
   "odd number formats": () => sheet(row(...Array.from({ length: 12 }, (_, i) => number("-123456.789e3", i + 1))), { styles: [0, ...Array.from({ length: 12 }, (_, i) => 200 + i)], formats: ['"', "\\", "[", "[$", "_", "*", "0.".repeat(120), "#".repeat(250) + "E+" + "0", ",".repeat(250), "0" + "%".repeat(200), "E+0", "é€_é*€[$₹-1]0"].map((code, i) => [200 + i, code]) }),
   "100,000 nested elements in a sheet": () => sheet(wrap("<a>", "</a>", 1e5, "")),
   "100,000 nested elements in a cell": () => sheet(row(`<c t="inlineStr"><is>${wrap("<r>", "</r>", 1e5, "<t>x</t>")}</is></c>`)),
@@ -44,19 +52,34 @@ const CASES = {
   "notes shared by every slide": () => pptx(Array.from({ length: 2000 }, () => ({ shapes: "", links: [["n", "notesSlide", "../notesSlides/one.xml"]] })), { parts: { "ppt/notesSlides/one.xml": `<p:notes xmlns:p="urn:p" xmlns:a="urn:a"><p:cSld><p:spTree>${shape(paragraph("n".repeat(1e6)), "body")}</p:spTree></p:cSld></p:notes>` } }),
 };
 
+const MOST_NATIVE_MB = 800;
+const MOST_NODE_MB = 1200;
 const kind = (buffer) => (buffer.includes("ppt/presentation.xml") ? ".pptx" : ".xlsx");
 const line = (text) => text.replace(/\0/g, "\\0").slice(0, 110);
 async function inWasm(buffer, convert = ours.convertToMarkdown) {
   const from = performance.now();
   try { const r = await convert({ buffer }); return { took: performance.now() - from, said: `ok, ${r.value.length} characters: ${line(r.value.slice(0, 60))}` }; } catch (e) { return { took: performance.now() - from, said: `refused: ${e.message}${e.cause ? ` (${e.cause})` : ""}`, trap: e.cause instanceof WebAssembly.RuntimeError }; }
 }
-function inNative(buffer, flag) {
-  const file = path.join(tmpdir(), `hostile-office-${process.pid}${kind(buffer)}`);
-  fs.writeFileSync(file, buffer);
+const CHILD = `
+const ours = require(process.argv[1]), fs = require("fs");
+const buffer = fs.readFileSync(process.argv[2]), from = performance.now();
+ours[process.argv[3]]({ buffer }).then(
+  (r) => ({ said: "ok, " + r.value.length + " characters: " + JSON.stringify(r.value.slice(0, 60)) }),
+  (e) => ({ said: "refused: " + e.message, trap: e.cause instanceof WebAssembly.RuntimeError }),
+).then((found) => console.log(JSON.stringify({ ...found, took: performance.now() - from, mb: process.resourceUsage().maxRSS / 1024 })));
+`;
+function inNode(file, convert) {
+  const r = spawnSync(process.execPath, ["-e", CHILD, path.join(__dirname, "../npm"), file, convert], { encoding: "utf8", timeout: 120000 });
+  return r.status === 0 ? JSON.parse(r.stdout) : { said: `died: ${r.signal ?? r.status}`, trap: true, took: Infinity, mb: Infinity };
+}
+function inNative(file) {
+  const mac = process.platform === "darwin";
   const from = performance.now();
-  const r = spawnSync(path.join(__dirname, "../out/blood-docx"), [flag, file], { maxBuffer: 2 ** 30, timeout: 60000 });
-  fs.rmSync(file);
-  return { took: performance.now() - from, signal: r.signal, status: r.status };
+  const r = spawnSync("/usr/bin/time", [mac ? "-l" : "-v", path.join(__dirname, "../out/blood-docx"), "--markdown", file], { maxBuffer: 2 ** 30, timeout: 60000 });
+  const report = String(r.stderr);
+  const peak = mac ? /(\d+)\s+maximum resident set size/.exec(report) : /Maximum resident set size \(kbytes\): (\d+)/.exec(report);
+  const mb = peak ? Number(peak[1]) / (mac ? 1048576 : 1024) : Infinity;
+  return { took: performance.now() - from, signal: r.signal, status: r.status, mb };
 }
 function damageZip(source, r) {
   const buffer = Buffer.from(source);
@@ -85,12 +108,17 @@ async function damagePart(source, r) {
 (async () => {
   let bad = 0;
   for (const [name, make] of Object.entries(process.env.ONLY_MUTATIONS ? {} : CASES)) {
+    if (process.env.ONLY_CASE && !name.includes(process.env.ONLY_CASE)) continue;
     const buffer = make();
-    const w = await inWasm(buffer), n = inNative(buffer, "--markdown");
-    const wh = await inWasm(buffer, ours.convertToHtml), wt = await inWasm(buffer, ours.extractRawText);
-    const broke = [w, wh, wt].some((x) => x.trap || x.took > 5000) || n.signal || ![0, 1].includes(n.status) || n.took > 5000;
+    const file = path.join(tmpdir(), `hostile-office-${process.pid}${kind(buffer)}`);
+    fs.writeFileSync(file, buffer);
+    const n = inNative(file);
+    const runs = ["convertToMarkdown", "convertToHtml", "extractRawText"].map((convert) => inNode(file, convert));
+    fs.rmSync(file);
+    const took = Math.max(...runs.map((x) => x.took)), mb = Math.max(...runs.map((x) => x.mb));
+    const broke = runs.some((x) => x.trap) || took > 5000 || mb > MOST_NODE_MB || n.signal || ![0, 1].includes(n.status) || n.took > 5000 || n.mb > MOST_NATIVE_MB;
     if (broke) bad++;
-    console.log(`${broke ? "BAD " : "ok  "} ${name} [${(buffer.length / 1024).toFixed(0)} KB] wasm ${w.took.toFixed(0)} ms, HTML ${wh.took.toFixed(0)}, text ${wt.took.toFixed(0)}, native ${n.took.toFixed(0)} ms status ${n.status} ${n.signal ?? ""}\n       ${w.said}`);
+    console.log(`${broke ? "BAD " : "ok  "} ${name} [${(buffer.length / 1024).toFixed(0)} KB] wasm ${took.toFixed(0)} ms ${mb.toFixed(0)} MB, native ${n.took.toFixed(0)} ms ${n.mb.toFixed(0)} MB status ${n.status} ${n.signal ?? ""}\n       ${runs[0].said}`);
   }
   let s = Number(process.env.SEED ?? 1);
   const r = (n) => { s = Math.imul(s ^ s >>> 15, 1 | s) + 0x6D2B79F5 | 0; return ((s ^ s >>> 14) >>> 0) % n; };
@@ -107,5 +135,6 @@ async function damagePart(source, r) {
     else if (w.took > 2000) outcome.slow++;
     else outcome[w.said.startsWith("ok") ? "ok" : "refused"]++;
   }
+  if (bad || outcome.trap) process.exitCode = 1;
   console.log(`MUTATIONS ${tried} ${JSON.stringify(outcome)}; hostile cases that broke: ${bad}`);
 })();

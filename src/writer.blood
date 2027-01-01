@@ -262,6 +262,8 @@ pub fn Writer.picture(mut w: Writer, alt: str, source: str) {
     if w.format != .Text { w.last = .Block }
 }
 
+pub fn Writer.room_left(w: Writer) -> u64 { MAX_WRITTEN - std.num.min(w.out.len(), MAX_WRITTEN) }
+
 pub fn Writer.close_lists(mut w: Writer) { w.end_lists(0) }
 
 pub fn Writer.slide(mut w: Writer, number: u64) {
