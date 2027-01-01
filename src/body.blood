@@ -548,13 +548,23 @@ fn image(env: Env, mut c: Conv, path: str, linked: bool, alt: Option<str>, href:
         write_image(mut c, "data:$shown_kind;base64,", alt, href)
         return
     }
-    let bytes = zip.Archive.bytes(env.archive, path, env.limits) catch { _ => {
+    let src = data_url(env, path, shown_kind) catch { _ => {
         c.late_log.push(Message { failed: true, text: "could not read image: '$path'" })
         return
     } }
-    let encoded: Vec<u8> = Vec.filled(std.enc.base64_encoded_len(bytes.len(), .Standard), 0)
-    let _ = std.enc.base64_encode_into(bytes, .Standard, mut encoded.items.slice_mut(0, encoded.len()))
-    write_image(mut c, "data:$shown_kind;base64,${std.text.from_utf8_lossy(encoded)}", alt, href)
+    write_image(mut c, move src, alt, href)
+}
+
+fn data_url(env: Env, path: str, kind: str) -> str fails { zip.Error } {
+    let bytes = zip.Archive.bytes(env.archive, path, env.limits)?
+    let url = std.bytes.Bytes.with_capacity(kind.len() + std.enc.base64_encoded_len(bytes.len(), .Standard) + 13)
+    url.push_str("data:")
+    url.push_str(kind)
+    url.push_str(";base64,")
+    let from = url.len()
+    url.resize(from + std.enc.base64_encoded_len(bytes.len(), .Standard), 0)
+    let _ = std.enc.base64_encode_into(bytes, .Standard, mut url.slice_mut(from, url.len()))
+    std.bytes.Bytes.into_str_lossy(move url)
 }
 
 fn write_image(mut c: Conv, move src: str, alt: Option<str>, href: Option<str>) {
