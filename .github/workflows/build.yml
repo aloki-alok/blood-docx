@@ -53,17 +53,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: x86_64, runner: ubuntu-24.04 }
-          - { arch: aarch64, runner: ubuntu-24.04-arm }
+          - { arch: x86_64, runner: ubuntu-24.04, blood: x86_64, sha256: 634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab }
+          - { arch: aarch64, runner: ubuntu-24.04-arm, blood: arm64, sha256: db755c912a1de54152ba1cb7bebcc0cf7266356416df4f29e650df3bae96a387 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - id: blood
-        uses: anomalyco/blood/.github/actions/setup-blood@c28f09053cb2fdabfd3bd6ee6aa8222ad3614309 # v0.0.30
+      - name: Get Blood 0.0.30
+        run: |
+          curl -fsSL --retry 3 -o blood.tar.gz "https://github.com/anomalyco/blood/releases/download/v0.0.30/blood-0.0.30-linux-${{ matrix.blood }}.tar.gz"
+          echo "${{ matrix.sha256 }}  blood.tar.gz" | sha256sum -c
+          mkdir "$RUNNER_TEMP/blood" && tar xzf blood.tar.gz -C "$RUNNER_TEMP/blood" && rm blood.tar.gz
+          echo "BLOOD_BIN=$(dirname "$(find "$RUNNER_TEMP/blood" -name blood -type f | head -1)")" >> "$GITHUB_ENV"
       - name: Build in the manylinux 2.28 container
-        env:
-          BLOOD_BIN: ${{ steps.blood.outputs.bin-dir }}
         run: |
           mkdir built
           docker run --rm -v "$PWD:/src:ro" -v "$BLOOD_BIN:/blood:ro" -v "$PWD/built:/out" "quay.io/pypa/manylinux_2_28_${{ matrix.arch }}" sh /src/.github/scripts/linux.sh
@@ -144,7 +146,7 @@ jobs:
         run: |
           tar xzf packed/*.tgz
           cp -R npm/test package/test
-          node --test package/test/convert.test.js
+          node --test package/test/convert.test.js package/test/cli.test.js
 
   test-python:
     name: Python ${{ matrix.python }} on ${{ matrix.runner }}
@@ -174,6 +176,7 @@ jobs:
       - name: Install the wheel that pip picks and test it
         run: |
           python -m pip install -q pytest
-          python -m pip install -q --pre --find-links wheels blood-docx
+          python -m pip install -q --no-index --no-deps --find-links wheels blood-docx
+          python -m pip install -q blood-docx
           python -c "import blood_docx, pathlib; print([p.name for p in pathlib.Path(blood_docx.__file__).parent.glob('engine.*')])"
           python -m pytest -q python/tests/test_convert.py

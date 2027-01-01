@@ -12,7 +12,7 @@ blood-docx turns Word files into Markdown and HTML. The engine is written in Blo
 | Functions that other languages call | `wasm.blood` |
 
 1. Build with `tools/build.sh`. It needs the Blood version in `package.blood`, and a `wasm-ld` named in `BLOOD_WASM_LD`.
-2. Test with `node --test npm/test/convert.test.js`.
+2. Test with `node --test npm/test/*.test.js`.
 3. Build a Python wheel with `tools/wheel.sh`, install it, then run `python -m pytest python/tests`.
 
 - The HTML must match mammoth for JavaScript. The Markdown follows markitdown's layout, and never drops text to match it.

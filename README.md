@@ -145,7 +145,7 @@ On older macOS, musl Linux and other systems, install `blood-docx[wasm]`. If a P
 
 ```sh
 tools/build.sh
-node --test npm/test/convert.test.js
+node --test npm/test/*.test.js
 node tools/compare.cjs <mammoth folder> default <folder of .docx files>
 node tools/race-all.cjs <mammoth folder> <text file with one .docx path per line>
 node tools/fuzz.cjs <mammoth folder> 1 3000
