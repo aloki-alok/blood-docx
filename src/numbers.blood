@@ -257,6 +257,14 @@ fn denominator_end(code: [u8], from: u64) -> u64 {
     at
 }
 
+fn is_elapsed_unit(inside: [u8]) -> bool {
+    if inside.len() == 0 { return false }
+    let unit = lower(inside[0])
+    if unit != 'h' && unit != 'm' && unit != 's' { return false }
+    for b in inside { if lower(b) != unit { return false } }
+    true
+}
+
 fn read_section(code: [u8], from: u64) -> (Section, u64) {
     let s = Section { kind: .Number, tokens: [], percents: 0, thousands: false, scale: 0, sign_of_exponent: false, condition: .None }
     let l = Letters { year_or_day: false, month: false, clock: false, elapsed: false }
@@ -284,7 +292,7 @@ fn read_section(code: [u8], from: u64) -> (Section, u64) {
                 literal(mut s.tokens, code[next + 1..end])
             } else if next < close && (code[next] == '<' || code[next] == '>' || code[next] == '=') {
                 s.condition = read_condition(code[next..close])
-            } else if next < close && (lower(code[next]) == 'h' || lower(code[next]) == 'm' || lower(code[next]) == 's') {
+            } else if is_elapsed_unit(code[next..close]) {
                 l.elapsed = true
             }
             next = close + 1
