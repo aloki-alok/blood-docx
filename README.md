@@ -1,8 +1,8 @@
-![blood-docx: Word files to HTML and Markdown](docs/banner.svg)
+![blood-docx: Word, Excel and PowerPoint to Markdown and HTML](docs/banner.svg)
 
 # blood-docx
 
-Turns Word files (.docx) into clean Markdown or HTML, for Python, Node.js, the browser and the command line. Written in [Blood](https://blood-lang.org).
+Turns Word (.docx), Excel (.xlsx, .xlsm) and PowerPoint (.pptx) files into clean Markdown or HTML, for Python, Node.js, the browser and the command line. Written in [Blood](https://blood-lang.org).
 
 [Try it in your browser](https://aloki-alok.github.io/blood-docx/) (your file never leaves it), or run it on a file:
 
@@ -11,8 +11,8 @@ uvx blood-docx report.docx
 npx blood-docx report.docx
 ```
 
-- **Markdown for agents.** The same layout as [markitdown](https://github.com/microsoft/markitdown), about 65 times faster. It keeps the spaces between words that markitdown drops, and turns equations into LaTeX.
-- **HTML for pages.** The same HTML as [mammoth](https://github.com/mwilliamson/mammoth.js), about 15 times faster in Node.js and 24 times in Python.
+- **Markdown for agents.** The layout of [markitdown](https://github.com/microsoft/markitdown). On Word files it is about 111 times faster, keeps the spaces between words that markitdown drops, and turns equations into LaTeX.
+- **HTML for pages.** For Word files, the same HTML as [mammoth](https://github.com/mwilliamson/mammoth.js), about 15 times faster in Node.js and 24 times in Python.
 - **Safe with files from strangers.** Zip bombs and broken files are refused with an error, and we damaged thousands of files at random without a crash.
 
 ## Install
@@ -43,103 +43,49 @@ On the command line, add `--html` or `--text` for HTML or plain text, and `-o re
 
 `value` is the text. `messages` lists what it couldn't map, such as a style it doesn't know.
 
-If you use mammoth for Node.js today, change the `require` line. These work the same way: `convertToHtml`, `extractRawText`, `readEmbeddedStyleMap`, `images`, and the options `styleMap`, `includeDefaultStyleMap`, `includeEmbeddedStyleMap`, `ignoreEmptyParagraphs`, `idPrefix`, `convertImage` and `externalFileAccess`.
-
-These are not supported: `transformDocument`, `prettyPrint`, `embedStyleMap` and `transforms`. The two options fail with an error, so nothing changes without you knowing.
-
-Three small things differ. The warning for a broken style map line is worded differently. A file with control characters in its text is refused, and mammoth reads it. `convertImage` must return HTML text, so wrap it in `images.imgElement` as mammoth's docs do.
-
-In Python the names are the same as in mammoth for Python: `convert_to_html`, `extract_raw_text`, `read_embedded_style_map` and `images.img_element`. `transform_document` and `embed_style_map` are not supported.
-
-`convert_to_markdown` is ours, not mammoth's. mammoth has a Markdown mode too, and its output looks different.
+Coming from mammoth? Change the `require` line. The function names and most options are the same, in Python too. [What differs](https://aloki-alok.github.io/blood-docx/mammoth-alternative/) is a short list.
 
 **The HTML is not sanitized**, and mammoth's isn't either. Text and attributes are escaped, but a link in the document can still point at `javascript:`. If strangers upload the files, run the HTML through a sanitizer such as DOMPurify.
 
-## How close is it to mammoth?
+## How fast is it?
 
-mammoth's own test file for its public functions has 51 tests. 44 pass here. The other 7 test the missing functions and the wording of one warning.
+![Time to convert 1,785 Word files to Markdown: blood-docx 0.54 s, Xberg 1.80 s, markitdown 89.7 s](docs/markdown-speed.svg)
 
-We compared both packages on 1,834 Word files: mammoth's own 17 test files, and the test files of LibreOffice, Apache POI and pandoc.
+| Word to Markdown, in Python | 1,785 files | On the middle file |
+|---|---|---|
+| blood-docx | 0.54 s | |
+| [Xberg](https://github.com/xberg-io/xberg), written in Rust | 1.80 s | 3.3 times as long |
+| [markitdown](https://github.com/microsoft/markitdown), by Microsoft | 89.7 s | 111 times as long |
 
-| Result | Files |
-|---|---|
-| Same HTML and same messages | 1,805 |
-| Both refuse the file | 24 |
-| Only blood-docx reads it | 3 |
-| Only mammoth reads it | 1 |
-| Different HTML | 1 |
+The middle of five runs on an Intel Core i5-11400H with Linux. On an Apple M5 the middle file took markitdown 66 to 79 times as long. These times are for Word files. Excel and PowerPoint are not timed yet.
 
-The one that differs stores its file names in a rare zip field that we ignore.
+![Time to convert 1,789 Word files to HTML: blood-docx 0.46 s, mammoth 7.00 s](docs/speed.svg)
 
-Those files come from test suites, so we also made 9,000 random documents that mix tables, lists, links, notes and text boxes: 8,953 gave the same HTML. The other 47 mix things Word rarely writes, such as a link left open inside a text box.
+**Is it fast because of Blood?** Mostly it's the design: it reads the file once and writes the result as it goes. We wrote [the same design in Rust](https://github.com/aloki-alok/blood-docx/tree/v0.1.0/rival-rust) to check, and it's a tie.
 
-mammoth also exists for Python, and the two versions disagree on a few files. Ours follows the JavaScript one. Against mammoth for Python, 1,776 of 1,817 files give the same HTML.
+The [benchmarks page](https://aloki-alok.github.io/blood-docx/benchmarks/) has the method, the memory use and where another tool wins.
 
-## How close is the Markdown to markitdown?
+## Is the output the same?
 
-| Result | Files |
-|---|---|
-| Same Markdown | 1,728 |
-| Both refuse the file | 23 |
-| Only blood-docx reads it | 5 |
-| Only markitdown reads it | 2 |
-| Different Markdown | 59 |
+These comparisons use Word files.
 
-The 59 differ for three reasons:
+| Compared with | Files | Same output | Both refuse | Differs |
+|---|---|---|---|---|
+| mammoth for Node.js, HTML and messages | 1,834 | 1,805 | 24 | 5 |
+| markitdown, Markdown | 1,817 | 1,728 | 23 | 66 |
 
-- **18 files have a space or line break inside bold or italic.** markitdown drops it and joins the words: `ALLPRODUCTION EMPLOYEES`, `from 20to 27 September`. We keep it. All of these are real files from the LibreOffice and Apache POI test sets.
-- **38 files have equations.** markitdown escapes the underscore in a subscript, so `\sum_{i}` comes out as `\sum\_{i}`, and it drops every equation in 8 of 46 files. We write 154 equations from those files, and KaTeX reads all of them.
-- **3 files are rare cases:** double strikeout, a deleted paragraph mark in a footnote, and a picture with a Unicode path.
+Most of the 66 are equations, or spaces that markitdown drops. The [mammoth](https://aloki-alok.github.io/blood-docx/mammoth-alternative/) and [markitdown](https://aloki-alok.github.io/blood-docx/word-to-markdown/) pages list every difference.
 
-Like markitdown, we leave `$`, `|` and `<` in normal text as they are, and a picture becomes a short link without its data.
+## Limits
 
-## How fast is the Markdown?
+- It does not read PDF, .xls, .ppt, .xlsb or encrypted files. markitdown and Xberg also read PDF and more.
+- It skips comments, and charts inside Excel files. For Word files, a style map can add comments to the HTML.
+- A bundled web page downloads 196 KB gzipped, against 100 KB for mammoth. It needs Chrome 103, Firefox 113, Safari 16.4 or newer.
+- It refuses a file if one part is over 256 MB unpacked, or all parts together are over 2 GB (1 GB for Excel and PowerPoint). It also refuses XML that nests too deep.
+- An Excel or PowerPoint file is refused if a sheet has more than 4,000,000 filled cells, or if its output passes 256 MB.
+- Python runs native code on macOS 15 or later, and on Linux with glibc 2.28 or later. Windows runs WebAssembly. Elsewhere, install `blood-docx[wasm]`.
 
-Python 3.13 on an Apple M5. The middle result of 15 to 200 runs, each tool alone in its own process:
-
-| File | blood-docx | [Kreuzberg](https://github.com/kreuzberg-dev/kreuzberg) (Rust) | markitdown |
-|---|---|---|---|
-| Small, 7 KB | 0.14 ms | 0.98 ms | 30 ms |
-| Medium, 30 KB | 3.9 ms | 7.0 ms | 882 ms |
-| With pictures, 181 KB | 0.96 ms | 2.3 ms | 154 ms |
-
-The medium file is one long document full of tables, which is why markitdown is so slow on it. Over all 1,787 files that both read, the middle result is 66x to 79x, depending on how busy the machine is. Kreuzberg's Markdown is a little different from ours, so that race is not for identical output. markitdown and Kreuzberg read many other formats, such as PDF. We read Word, Excel (.xlsx) and PowerPoint (.pptx). These timings are for Word files.
-
-Python threads run side by side, because the engine works outside the interpreter lock: 4 threads give about 3.5 times the work on the medium file.
-
-## How fast is the HTML?
-
-![Time to convert 1,789 Word files: blood-docx 0.46 s, mammoth 7.00 s](docs/speed.svg)
-
-These are for Node.js:
-
-| File | blood-docx | mammoth | Faster |
-|---|---|---|---|
-| Small, 7 KB | 0.54 ms | 6.2 ms | 11x |
-| Medium, 30 KB | 6.2 ms | 142 ms | 23x |
-| With pictures, 116 KB | 1.7 ms | 32 ms | 18x |
-
-Across all 1,789 files that both packages read, the median is 14x, the worst is 3.5x, and mammoth never wins. The first call in a new process, loading included, is 3x to 17x faster. On a 355 KB file the process peaks at 103 MB, and mammoth's at 889 MB.
-
-**In the browser it's a bigger download:** 192 KB gzipped, against 100 KB for mammoth. After the first call it's 11x to 15x faster there, on three files in Chromium, WebKit and Firefox. If your users convert one small file, mammoth is the better pick.
-
-**Is it fast because of Blood?** Mostly it's the design: it reads the file once and writes the HTML as it goes. We wrote [the same design in Rust](https://github.com/aloki-alok/blood-docx/tree/v0.1.0/rival-rust) to check. On 7 files Rust takes 0.97 of Blood's time on average, which is a tie. Rust is up to 14% faster on long text, Blood is up to 16% faster on files with pictures, and Rust uses less memory.
-
-## Bad files
-
-Zip bombs, entity bombs, cut files and 100,000 nested tables are refused with an error. We also damaged 7,481 copies of those files at random: none crashed it, and none took over 5 seconds.
-
-A file is refused if one part is over 256 MB unpacked, all parts together are over 2 GB (1 GB for Excel and PowerPoint), text boxes nest more than 50 deep, or XML tags nest more than 256 deep. The deepest of our real files goes 30 deep. An Excel or PowerPoint file is also refused if a sheet has more than 4,000,000 filled cells, or if its output passes 256 MB. A Word file can carry its own style map, so pass `includeEmbeddedStyleMap: false` for files from strangers.
-
-## Where it runs
-
-| | Engine |
-|---|---|
-| Python on macOS 15 or later, and on Linux with glibc 2.28 or later | Native code |
-| Python on Windows | WebAssembly, through wasmtime. About 10 times faster than mammoth on most files, but the first call can be slower |
-| Node.js 20 or later, and browsers | WebAssembly |
-
-On older macOS, musl Linux and other systems, install `blood-docx[wasm]`. If a Python process forks during a conversion, the fork waits until the conversion ends. The WebAssembly engine in Python does not support forks.
+The [docs](https://aloki-alok.github.io/blood-docx/docs/) have every function and option.
 
 ## Run the checks yourself
 
