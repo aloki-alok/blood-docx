@@ -247,58 +247,34 @@ fn sorted_order(cells: Vec<Filled>) -> Vec<u64> {
     move order
 }
 
-struct Axis { at: Vec<u64>, count: u64 }
-
-fn span_axis(used: Vec<u64>) -> Axis {
-    let sorted = used.slice(0, used.len())
-    sorted.sort()
-    let at: Vec<u64> = []
-    for value in sorted { if at.len() == 0 || at[at.len() - 1] != value { at.push(value) } }
-    let count = at.len()
-    Axis { at: move at, count }
-}
-
 fn write_grid(book: Book, cells: Vec<Filled>, order: Vec<u64>, mut w: Writer) {
-    let used_rows: Vec<u64> = []
-    let used_columns: Vec<u64> = []
-    let seen: Set<u64> = Set.new()
-    for i in order {
-        let cell = cells[i]
-        if used_rows.len() == 0 || used_rows[used_rows.len() - 1] != cell.row { used_rows.push(cell.row) }
-        if seen.insert(cell.column) { used_columns.push(cell.column) }
+    let top = cells[order[0]].row
+    let height = cells[order[order.len() - 1]].row - top + 1
+    let left = cells[order[0]].column
+    let right = left
+    for cell in cells {
+        left = std.num.min(left, cell.column)
+        right = std.num.max(right, cell.column)
     }
-    let columns = span_axis(used_columns)
-    let left = columns.at[0]
-    let width = columns.at[columns.count - 1] - left + 1
-    let top = used_rows[0]
-    let height = used_rows[used_rows.len() - 1] - top + 1
-    let budget = cells.len() * CELLS_PER_VALUE + FREE_CELLS
-    let whole = width * height <= budget
-    if !whole && columns.count * used_rows.len() > budget { write_addresses(book, cells, order, mut w); return }
+    let width = right - left + 1
+    if width * height > cells.len() * CELLS_PER_VALUE + FREE_CELLS { write_addresses(book, cells, order, mut w); return }
 
-    let place: Vec<u64> = Vec.filled(if whole { 0 } else { width }, 0)
-    if !whole { for i in 0..columns.count { place[columns.at[i] - left] = i } }
-    let shown_width = if whole { width } else { columns.count }
     w.table()
     let at: u64 = 0
     let row = top
-    let line: u64 = 0
     while at < order.len() && !w.overflow {
-        if !whole { row = used_rows[line] }
         w.row()
         let column: u64 = 0
         while at < order.len() && cells[order[at]].row == row {
             let cell = cells[order[at]]
-            let target = if whole { cell.column - left } else { place[cell.column - left] }
-            while column < target { w.cell(""); column += 1 }
+            while column < cell.column - left { w.cell(""); column += 1 }
             w.cell(text_of_value(book, cell))
             column += 1
             at += 1
         }
-        while column < shown_width { w.cell(""); column += 1 }
+        while column < width { w.cell(""); column += 1 }
         w.end_row()
         row += 1
-        line += 1
     }
     w.end_table()
 }

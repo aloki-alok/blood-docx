@@ -111,7 +111,12 @@ test("a sheet starts at its first value and keeps the gaps inside", async () => 
 
 test("a cell at the far corner does not build the empty grid between", async () => {
   const file = one(row(inline("first", "A1")) + '<row r="1048576"><c r="XFD1048576"><v>9</v></c></row>');
-  assert.equal(await markdown(file), "## S\n| first |  |\n| --- | --- |\n|  | 9 |");
+  assert.equal(await markdown(file), "## S\n| Cell | Value |\n| --- | --- |\n| A1 | first |\n| XFD1048576 | 9 |");
+});
+
+test("a jump over many empty rows is visible in the addresses", async () => {
+  const file = one(row(inline("a", "A1"), inline("b", "B1")) + '<row r="500000"><c r="A500000" t="inlineStr"><is><t>far</t></is></c></row>');
+  assert.equal(await markdown(file), "## S\n| Cell | Value |\n| --- | --- |\n| A1 | a |\n| B1 | b |\n| A500000 | far |");
 });
 
 test("cells on a long diagonal become an address list, not a square of blanks", async () => {
