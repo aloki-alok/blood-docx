@@ -65,7 +65,7 @@ fn cell_text(move text: str) -> str {
     std.bytes.Bytes.into_str_lossy(move out)
 }
 
-fn rich_text(mut r: Reader) -> str fails { xml.Error } {
+fn rich_text(mut r: Reader) -> str fails { xml.Error, zip.Error } {
     let out = std.bytes.Bytes.new()
     let depth: u64 = 1
     while depth > 0 {
@@ -81,10 +81,16 @@ fn rich_text(mut r: Reader) -> str fails { xml.Error } {
     cell_text(std.bytes.Bytes.into_str_lossy(move out))
 }
 
-fn read_strings(raw: [u8]) -> Vec<str> fails { xml.Error } {
+fn read_strings(move part: Part) -> Vec<str> fails { xml.Error, zip.Error } {
+    if part.size() == 0 { return [] }
+    let r = Reader.open(move part)
+    let out = strings_in(mut r)?
+    r.drain()?
+    move out
+}
+
+fn strings_in(mut r: Reader) -> Vec<str> fails { xml.Error, zip.Error } {
     let out: Vec<str> = []
-    if raw.len() == 0 { return move out }
-    let r = Reader.open(raw)
     let .Some(_) = r.child()? else { return move out }
     while r.child()? is .Some(e) {
         if r.is(e, "si") { out.push(rich_text(mut r)?) } else { r.skip()? }
@@ -92,12 +98,17 @@ fn read_strings(raw: [u8]) -> Vec<str> fails { xml.Error } {
     move out
 }
 
-fn read_styles_of(raw: [u8], mut book: Book) fails { xml.Error } {
+fn read_styles_of(move part: Part, mut book: Book) fails { xml.Error, zip.Error } {
     book.formats.push(read_format("General"))
-    if raw.len() == 0 { return }
+    if part.size() == 0 { return }
+    let r = Reader.open(move part)
+    styles_into(mut r, mut book)?
+    r.drain()?
+}
+
+fn styles_into(mut r: Reader, mut book: Book) fails { xml.Error, zip.Error } {
     let codes: Map<u64, str> = Map.new()
     let known: Map<u64, u64> = Map.new()
-    let r = Reader.open(raw)
     let .Some(_) = r.child()? else { return }
     while r.child()? is .Some(section) {
         if r.is(section, "numFmts") {
@@ -153,7 +164,7 @@ fn shown_value(book: Book, kind: str, style: u64, move saved: str) -> str {
     }
 }
 
-fn read_cell(book: Book, mut r: Reader, e: xml.Token, mut unshown: u64) -> Value fails { xml.Error } {
+fn read_cell(book: Book, mut r: Reader, e: Element, mut unshown: u64) -> Value fails { xml.Error, zip.Error } {
     let kind = r.attr(e, "t") ?? "n"
     let style = small_number(r.attr(e, "s") ?? "0", 0)
     let saved: Option<str> = .None
@@ -195,7 +206,7 @@ fn text_of_value(book: Book, cell: Filled) -> view str {
     }
 }
 
-fn read_cells(book: Book, mut r: Reader, mut unshown: u64, mut w: Writer) -> Vec<Filled> fails { xml.Error } {
+fn read_cells(book: Book, mut r: Reader, mut unshown: u64, mut w: Writer) -> Vec<Filled> fails { xml.Error, zip.Error } {
     let cells: Vec<Filled> = []
     let held: u64 = 0
     let row: u64 = 0
@@ -314,13 +325,18 @@ fn write_addresses(book: Book, cells: Vec<Filled>, order: Vec<u64>, mut w: Write
 
 fn warn(mut messages: Vec<Message>, move text: str) { messages.push(Message { failed: false, text }) }
 
-fn write_sheet(book: Book, name: str, raw: [u8], mut messages: Vec<Message>, mut w: Writer) fails { xml.Error } {
-    if raw.len() == 0 {
+fn write_sheet(book: Book, name: str, move part: Part, mut messages: Vec<Message>, mut w: Writer) fails { xml.Error, zip.Error } {
+    if part.size() == 0 {
         w.heading(2, [Span { text: name.clone(), href: "" }])
         warn(mut messages, "Sheet \"$name\" has no content in the file")
         return
     }
-    let r = Reader.open(raw)
+    let r = Reader.open(move part)
+    sheet_into(book, name, mut r, mut messages, mut w)?
+    r.drain()?
+}
+
+fn sheet_into(book: Book, name: str, mut r: Reader, mut messages: Vec<Message>, mut w: Writer) fails { xml.Error, zip.Error } {
     let .Some(root) = r.child()? else { return }
     if !r.is(root, "worksheet") && !r.is(root, "macrosheet") { return }
     let cells: Vec<Filled> = []
@@ -337,10 +353,16 @@ fn write_sheet(book: Book, name: str, raw: [u8], mut messages: Vec<Message>, mut
     write_grid(book, cells, order, mut w)
 }
 
-fn read_workbook(raw: [u8], mut book: Book) -> Vec<Tab> fails { xml.Error } {
+fn read_workbook(move part: Part, mut book: Book) -> Vec<Tab> fails { xml.Error, zip.Error } {
+    if part.size() == 0 { return [] }
+    let r = Reader.open(move part)
+    let out = tabs_in(mut r, mut book)?
+    r.drain()?
+    move out
+}
+
+fn tabs_in(mut r: Reader, mut book: Book) -> Vec<Tab> fails { xml.Error, zip.Error } {
     let tabs: Vec<Tab> = []
-    if raw.len() == 0 { return move tabs }
-    let r = Reader.open(raw)
     let .Some(_) = r.child()? else { return move tabs }
     while r.child()? is .Some(section) {
         if r.is(section, "workbookPr") {

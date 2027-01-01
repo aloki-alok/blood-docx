@@ -27,7 +27,7 @@ pub struct Chart {
     priv rows: Vec<Vec<Entry>>
 }
 
-fn read_points(mut r: Reader, from_1904: bool, limit: u64, mut out: Vec<Point>) fails { xml.Error } {
+fn read_points(mut r: Reader, from_1904: bool, limit: u64, mut out: Vec<Point>) fails { xml.Error, zip.Error } {
     let code = "General"
     let format = read_format(code)
     let numeric = false
@@ -48,7 +48,10 @@ fn read_points(mut r: Reader, from_1904: bool, limit: u64, mut out: Vec<Point>) 
             }
             let value = label(move text)
             r.held += value.len() + POINT_BYTES
-            if r.held > limit { fail xml.Error.TooLarge { at: 0, cap: MAX_WRITTEN } }
+            if r.held > limit {
+                r.drain()?
+                fail xml.Error.TooLarge { at: 0, cap: MAX_WRITTEN }
+            }
             out.push(Point { index, value: move value })
         } else {
             if r.is(e, "numRef") || r.is(e, "numLit") { numeric = true }
@@ -61,7 +64,7 @@ fn read_points(mut r: Reader, from_1904: bool, limit: u64, mut out: Vec<Point>) 
     }
 }
 
-fn read_label(mut r: Reader) -> str fails { xml.Error } {
+fn read_label(mut r: Reader) -> str fails { xml.Error, zip.Error } {
     let out = std.bytes.Bytes.new()
     let depth: u64 = 1
     while depth > 0 {
@@ -78,7 +81,7 @@ fn read_label(mut r: Reader) -> str fails { xml.Error } {
     std.bytes.Bytes.into_str_lossy(move out)
 }
 
-fn read_series(mut r: Reader, from_1904: bool, limit: u64) -> Series fails { xml.Error } {
+fn read_series(mut r: Reader, from_1904: bool, limit: u64) -> Series fails { xml.Error, zip.Error } {
     let s = Series { name: "", categories: [], values: [], paired: false }
     while r.child()? is .Some(e) {
         if r.is(e, "tx") {
@@ -238,36 +241,41 @@ pub fn write_chart(mut w: Writer, c: Chart) {
     w.end_table()
 }
 
-pub fn read_chart(raw: [u8], limit: u64) -> Chart fails { xml.Error } {
+pub fn read_chart(move part: Part, limit: u64) -> Chart fails { xml.Error, zip.Error } {
+    if part.size() == 0 { return lay_out("", [], 0) }
+    let r = Reader.open(move part)
+    let out = chart_in(mut r, limit)?
+    r.drain()?
+    move out
+}
+
+fn chart_in(mut r: Reader, limit: u64) -> Chart fails { xml.Error, zip.Error } {
     let title = ""
     let all: Vec<Series> = []
     let from_1904 = false
     let held: u64 = 0
-    if raw.len() > 0 {
-        let r = Reader.open(raw)
-        let depth: u64 = if r.child()? is .Some(_) { 1 } else { 0 }
-        while depth > 0 {
-            let .Some(e) = r.child()? else { depth -= 1; continue }
-            if r.is(e, "ser") {
-                all.push(read_series(mut r, from_1904, limit)?)
-            } else if r.is(e, "date1904") {
-                let flag = r.attr(e, "val") ?? "1"
-                from_1904 = flag == "1" || flag == "true"
-                r.skip()?
-            } else if r.is(e, "title") && depth == 2 {
-                title = read_label(mut r)?
-            } else if r.is(e, "chart") || r.is(e, "plotArea") || r.is(e, "AlternateContent") || r.is(e, "Fallback") || r.name(e).ends_with("Chart") {
-                depth += 1
-            } else {
-                r.skip()?
-            }
+    let depth: u64 = if r.child()? is .Some(_) { 1 } else { 0 }
+    while depth > 0 {
+        let .Some(e) = r.child()? else { depth -= 1; continue }
+        if r.is(e, "ser") {
+            all.push(read_series(mut r, from_1904, limit)?)
+        } else if r.is(e, "date1904") {
+            let flag = r.attr(e, "val") ?? "1"
+            from_1904 = flag == "1" || flag == "true"
+            r.skip()?
+        } else if r.is(e, "title") && depth == 2 {
+            title = read_label(mut r)?
+        } else if r.is(e, "chart") || r.is(e, "plotArea") || r.is(e, "AlternateContent") || r.is(e, "Fallback") || r.name(e).ends_with("Chart") {
+            depth += 1
+        } else {
+            r.skip()?
         }
-        held = r.held
     }
+    held = r.held
     lay_out(move title, move all, held)
 }
 
-fn read_node(mut r: Reader, rel: Relations, mut blocks: Vec<Block>) fails { xml.Error } {
+fn read_node(mut r: Reader, rel: Relations, mut blocks: Vec<Block>) fails { xml.Error, zip.Error } {
     while r.child()? is .Some(e) {
         if !r.is(e, "t") { r.skip()?; continue }
         let lines: Vec<Line> = []
@@ -276,9 +284,14 @@ fn read_node(mut r: Reader, rel: Relations, mut blocks: Vec<Block>) fails { xml.
     }
 }
 
-pub fn read_diagram(raw: [u8], rel: Relations, mut blocks: Vec<Block>) fails { xml.Error } {
-    if raw.len() == 0 { return }
-    let r = Reader.open(raw)
+pub fn read_diagram(move part: Part, rel: Relations, mut blocks: Vec<Block>) fails { xml.Error, zip.Error } {
+    if part.size() == 0 { return }
+    let r = Reader.open(move part)
+    diagram_in(mut r, rel, mut blocks)?
+    r.drain()?
+}
+
+fn diagram_in(mut r: Reader, rel: Relations, mut blocks: Vec<Block>) fails { xml.Error, zip.Error } {
     let .Some(_) = r.child()? else { return }
     while r.child()? is .Some(section) {
         if !r.is(section, "ptLst") { r.skip()?; continue }

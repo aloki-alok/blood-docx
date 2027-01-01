@@ -10,11 +10,11 @@ pub const LONGEST_TARGET: u64 = 4_096
 
 pub struct Package { archive: zip.Archive, priv spent: u64 }
 
-pub fn Package.take(mut p: Package, path: str) -> Vec<u8> fails { zip.Error, NotWord } {
-    let bytes = part(p.archive, path)?
-    p.spent += bytes.len()
+pub fn Package.take(mut p: Package, path: str) -> Part fails { NotWord } {
+    let found = Part.open(p.archive, path)
+    p.spent += found.size()
     if p.spent > MOST_UNPACKED { fail NotWord.TooLarge }
-    move bytes
+    move found
 }
 
 pub fn find_office(archive: zip.Archive, main: str) -> Option<Found> fails { zip.Error, xml.Error, NotWord } {
@@ -24,7 +24,7 @@ pub fn find_office(archive: zip.Archive, main: str) -> Option<Found> fails { zip
         if zip.Archive.find(archive, candidate) is .Some(_) { path = candidate.clone(); break }
     }
     if path.is_empty() { return .None }
-    let types = read_types(part(archive, "[Content_Types].xml")?)?
+    let types = read_types(Part.open(archive, "[Content_Types].xml"))?
     let kind = types.find(path) ?? ""
     if path.ends_with(".bin") && path.starts_with("xl/") { fail NotWord.BinaryWorkbook }
     if kind.contains("spreadsheetml") || kind.contains("ms-excel") || path.starts_with("xl/") { return .Some(Found { kind: .Sheets, main: move path }) }

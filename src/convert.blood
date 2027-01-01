@@ -97,11 +97,18 @@ fn locate(archive: zip.Archive, rel: Relations, kind: str, base: str, fallback: 
 }
 
 fn load_story(archive: zip.Archive, path: str, tag: Tag) -> Story fails { zip.Error, xml.Error } {
-    let raw = part(archive, path)?
-    let rel = read_relations(part(archive, relations_path(path))?)?
-    let story = Story { tree: Tree.open(raw), rel: move rel, notes: [], ids: Map.new() }
-    if raw.len() == 0 { return move story }
-    if !story.tree.enter_root()? { return move story }
+    let raw = Part.open(archive, path)
+    let empty = raw.size() == 0
+    let rel = read_relations(Part.open(archive, relations_path(path)))?
+    let story = Story { tree: Tree.open(move raw), rel: move rel, notes: [], ids: Map.new() }
+    if empty { return move story }
+    read_notes(mut story, tag)?
+    story.tree.drain()?
+    move story
+}
+
+fn read_notes(mut story: Story, tag: Tag) fails { zip.Error, xml.Error } {
+    if !story.tree.enter_root()? { return }
     loop {
         let .Some(id) = story.tree.step()? else { break }
         story.tree.complete(id)?
@@ -111,7 +118,6 @@ fn load_story(archive: zip.Archive, path: str, tag: Tag) -> Story fails { zip.Er
         story.notes.push(id)
         story.ids.insert(story.tree.attr(id, .W, "id") ?? "undefined", id)
     }
-    move story
 }
 
 fn survey(env: Env, s: Story, mut c: Conv) {
@@ -167,10 +173,16 @@ fn write_comments(env: Env, comments: Story, mut c: Conv) {
     c.html.close()
 }
 
-fn walk_body(env: Env, mut t: Tree, rel: Relations, mut c: Conv) fails { xml.Error, NotWord } {
-    if !t.enter_root()? { fail NotWord.NoBody }
+fn walk_body(env: Env, mut t: Tree, rel: Relations, mut c: Conv) fails { zip.Error, xml.Error, NotWord } {
+    if !t.enter_root()? {
+        t.drain()?
+        fail NotWord.NoBody
+    }
     loop {
-        let .Some(id) = t.step()? else { fail NotWord.NoBody }
+        let .Some(id) = t.step()? else {
+            t.drain()?
+            fail NotWord.NoBody
+        }
         if t.nodes[id.to_u64()].tag is .Body {
             if t.nodes[id.to_u64()].kind is .EmptyTag { return }
             break
@@ -198,17 +210,17 @@ fn gather(mut into: Vec<Message>, mut seen: Set<str>, move from: Vec<Message>) {
 
 pub fn convert(raw: [u8], options: Options) -> Output fails { zip.Error, xml.Error, NotWord } {
     let archive = open_archive(raw)?
-    let package = read_relations(part(archive, "_rels/.rels")?)?
+    let package = read_relations(Part.open(archive, "_rels/.rels"))?
     let main = locate(archive, package, "officeDocument", "", "word/document.xml")
     if main != "word/document.xml" || zip.Archive.find(archive, main) is .None {
         if find_office(archive, main)? is .Some(found) { return convert_office(move archive, found, options)? }
     }
     if zip.Archive.find(archive, main) is .None { fail NotWord.NoDocument }
-    let rel = read_relations(part(archive, relations_path(main))?)?
+    let rel = read_relations(Part.open(archive, relations_path(main)))?
     let (dir, _) = split_path(main)
-    let styles = read_styles(part(archive, locate(archive, rel, "styles", dir, "word/styles.xml"))?)?
-    let numbering = read_numbering(part(archive, locate(archive, rel, "numbering", dir, "word/numbering.xml"))?)?
-    let types = read_types(part(archive, "[Content_Types].xml")?)?
+    let styles = read_styles(Part.open(archive, locate(archive, rel, "styles", dir, "word/styles.xml")))?
+    let numbering = read_numbering(Part.open(archive, locate(archive, rel, "numbering", dir, "word/numbering.xml")))?
+    let types = read_types(Part.open(archive, "[Content_Types].xml"))?
     let feet = load_story(archive, locate(archive, rel, "footnotes", dir, "word/footnotes.xml"), .Footnote)?
     let ends = load_story(archive, locate(archive, rel, "endnotes", dir, "word/endnotes.xml"), .Endnote)?
     let comments = load_story(archive, locate(archive, rel, "comments", dir, "word/comments.xml"), .Comment)?
@@ -223,8 +235,8 @@ pub fn convert(raw: [u8], options: Options) -> Output fails { zip.Error, xml.Err
     if options.markdown { read_rules(UNDERLINE_RULE, mut rules, mut bad_rules) }
     if options.default_styles && !options.raw_text { read_rules(DEFAULT_RULES, mut rules, mut bad_rules) }
 
-    let doc = part(archive, main)?
-    let c = Conv.new(doc.len() / 8 + 1024)
+    let doc = Part.open(archive, main)
+    let c = Conv.new(doc.likely_size() / 8 + 1024)
     for id in comments.notes {
         let key = comments.tree.attr(id, .W, "id") ?? "undefined"
         c.initials.insert(key, (comments.tree.attr(id, .W, "initials") ?? "").trim())
@@ -239,8 +251,9 @@ pub fn convert(raw: [u8], options: Options) -> Output fails { zip.Error, xml.Err
     survey(env, feet, mut c)
     survey(env, ends, mut c)
     survey(env, comments, mut c)
-    let tree = Tree.open(doc)
+    let tree = Tree.open(move doc)
     walk_body(env, mut tree, rel, mut c)?
+    tree.drain()?
     c.reading = false
     if !options.raw_text {
         write_notes(env, feet, ends, mut c)

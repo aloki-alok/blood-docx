@@ -26,7 +26,7 @@ fn Line.blank(line: Line) -> bool {
     true
 }
 
-fn read_run(mut r: Reader, rel: Relations, mut line: Line) fails { xml.Error } {
+fn read_run(mut r: Reader, rel: Relations, mut line: Line) fails { xml.Error, zip.Error } {
     let href = ""
     let text = std.bytes.Bytes.new()
     while r.child()? is .Some(e) {
@@ -42,7 +42,10 @@ fn read_run(mut r: Reader, rel: Relations, mut line: Line) fails { xml.Error } {
         }
     }
     r.held += href.len() + text.len()
-    if r.held > MAX_WRITTEN { fail xml.Error.TooLarge { at: 0, cap: MAX_WRITTEN } }
+    if r.held > MAX_WRITTEN {
+        r.drain()?
+        fail xml.Error.TooLarge { at: 0, cap: MAX_WRITTEN }
+    }
     if text.len() > 0 { line.spans.push(Span { text: std.bytes.Bytes.into_str_lossy(move text), href: move href }) }
 }
 
@@ -50,7 +53,7 @@ fn push_text(mut line: Line, move text: str) {
     if !text.is_empty() { line.spans.push(Span { text: move text, href: "" }) }
 }
 
-fn read_line_part(mut r: Reader, e: xml.Token, rel: Relations, mut line: Line) fails { xml.Error } {
+fn read_line_part(mut r: Reader, e: Element, rel: Relations, mut line: Line) fails { xml.Error, zip.Error } {
     if r.is(e, "r") {
         read_run(mut r, rel, mut line)?
     } else if r.is(e, "t") {
@@ -73,7 +76,7 @@ fn read_line_part(mut r: Reader, e: xml.Token, rel: Relations, mut line: Line) f
     }
 }
 
-fn read_body(mut r: Reader, rel: Relations, mut lines: Vec<Line>) fails { xml.Error } {
+fn read_body(mut r: Reader, rel: Relations, mut lines: Vec<Line>) fails { xml.Error, zip.Error } {
     while r.child()? is .Some(e) {
         if !r.is(e, "p") { r.skip()?; continue }
         let line = Line { spans: [], level: 0, explicit: false, ordered: false, plain: false }
@@ -91,7 +94,7 @@ fn cell_of(lines: Vec<Line>) -> str {
     std.bytes.Bytes.into_str_lossy(move out)
 }
 
-fn read_table(mut r: Reader, rel: Relations, mut rows: Vec<Vec<str>>) fails { xml.Error } {
+fn read_table(mut r: Reader, rel: Relations, mut rows: Vec<Vec<str>>) fails { xml.Error, zip.Error } {
     while r.child()? is .Some(e) {
         if !r.is(e, "tr") { r.skip()?; continue }
         let row: Vec<str> = []
@@ -107,7 +110,7 @@ fn read_table(mut r: Reader, rel: Relations, mut rows: Vec<Vec<str>>) fails { xm
     }
 }
 
-fn read_shape_part(mut r: Reader, e: xml.Token, rel: Relations, mut shape: Figure) fails { xml.Error } {
+fn read_shape_part(mut r: Reader, e: Element, rel: Relations, mut shape: Figure) fails { xml.Error, zip.Error } {
     if r.is(e, "txBody") {
         read_body(mut r, rel, mut shape.lines)?
     } else if r.is(e, "tbl") {
@@ -199,7 +202,7 @@ fn walk_shapes(mut deck: Deck, path: str, rel: Relations, mut r: Reader, mut blo
     }
 }
 
-fn enter_shapes(mut r: Reader) -> bool fails { xml.Error } {
+fn enter_shapes(mut r: Reader) -> bool fails { xml.Error, zip.Error } {
     let .Some(_) = r.child()? else { return false }
     while r.child()? is .Some(e) {
         if r.is(e, "cSld") {
@@ -214,11 +217,12 @@ fn enter_shapes(mut r: Reader) -> bool fails { xml.Error } {
     false
 }
 
-fn read_blocks(mut deck: Deck, path: str, rel: Relations, raw: [u8]) -> Vec<Block> fails { zip.Error, xml.Error, NotWord } {
+fn read_blocks(mut deck: Deck, path: str, rel: Relations, move part: Part) -> Vec<Block> fails { zip.Error, xml.Error, NotWord } {
     let blocks: Vec<Block> = []
-    if raw.len() == 0 { return move blocks }
-    let r = Reader.open(raw)
+    if part.size() == 0 { return move blocks }
+    let r = Reader.open(move part)
     if enter_shapes(mut r)? { walk_shapes(mut deck, path, rel, mut r, mut blocks)? }
+    r.drain()?
     move blocks
 }
 
@@ -296,10 +300,16 @@ fn write_slide(mut deck: Deck, path: str, mut w: Writer) fails { zip.Error, xml.
     write_notes_of(mut deck, target_of_kind(rel, path, "/notesSlide"), mut w)?
 }
 
-fn read_order(raw: [u8]) -> Vec<str> fails { xml.Error } {
+fn read_order(move part: Part) -> Vec<str> fails { xml.Error, zip.Error } {
+    if part.size() == 0 { return [] }
+    let r = Reader.open(move part)
+    let out = order_in(mut r)?
+    r.drain()?
+    move out
+}
+
+fn order_in(mut r: Reader) -> Vec<str> fails { xml.Error, zip.Error } {
     let links: Vec<str> = []
-    if raw.len() == 0 { return move links }
-    let r = Reader.open(raw)
     let .Some(_) = r.child()? else { return move links }
     while r.child()? is .Some(section) {
         if r.is(section, "sldIdLst") {

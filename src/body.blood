@@ -114,7 +114,7 @@ fn text_of(t: Tree, id: u32) -> str {
     let out = std.bytes.Bytes.new()
     let n = t.nodes[id.to_u64()].first
     while n != NIL {
-        xml.decode_into(t.nodes[n.to_u64()].token().content(t.scan.buffer()), mut out)
+        xml.decode_into(t.content(n), mut out)
         n = t.nodes[n.to_u64()].next
     }
     std.text.from_utf8_lossy(out.view_of())
@@ -158,7 +158,7 @@ fn unix_lines(text: [u8]) -> Vec<u8> {
 fn put_run_text(t: Tree, mut c: Conv, id: u32) {
     let n = t.nodes[id.to_u64()].first
     while n != NIL {
-        let raw = t.nodes[n.to_u64()].token().content(t.scan.buffer())
+        let raw = t.content(n)
         if plain(raw) {
             put_text(mut c, raw)
         } else {
