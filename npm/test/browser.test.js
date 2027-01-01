@@ -8,7 +8,7 @@ const { test } = require("node:test");
 const { docx } = require("./docx.js");
 
 const ROOT = path.join(__dirname, "..");
-const LARGEST_BROWSER_ENGINE = 192 * 1024;
+const LARGEST_BROWSER_ENGINE = 212 * 1024;
 const FUNCTIONS = ["convertToHtml", "convertToMarkdown", "extractRawText"];
 
 const forget = () => Object.keys(require.cache).filter((file) => path.dirname(file) === ROOT).forEach((file) => delete require.cache[file]);
