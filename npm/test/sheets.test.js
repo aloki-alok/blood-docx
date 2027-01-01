@@ -2,6 +2,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { convertToMarkdown, convertToHtml, extractRawText } = require("..");
+const { zip } = require("./docx.js");
 const { xlsx, row, inline, number, relations } = require("./office.js");
 
 const markdown = async (buffer) => (await convertToMarkdown({ buffer })).value;
@@ -132,8 +133,19 @@ test("cells written out of order or twice are read in sheet order, last one kept
 });
 
 test("the type comes from the content, not from the main part's name", async () => {
-  const strict = xlsx([{ name: "S", rows: row(inline("x")) }]);
-  assert.equal((await convertToMarkdown({ arrayBuffer: strict.buffer.slice(strict.byteOffset, strict.byteOffset + strict.length) })).value, "## S\n| x |\n| --- |");
+  const types = (kind) => `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/odd/place/book.dat" ContentType="application/vnd.openxmlformats-officedocument.${kind}.main+xml"/></Types>`;
+  const file = zip({
+    "[Content_Types].xml": types("spreadsheetml.sheet"),
+    "_rels/.rels": relations([["a", "officeDocument", "odd/place/book.dat"]]),
+    "odd/place/book.dat": '<workbook xmlns:r="urn:r"><sheets><sheet name="S" r:id="one"/></sheets></workbook>',
+    "odd/place/_rels/book.dat.rels": relations([["one", "worksheet", "first.dat"]]),
+    "odd/place/first.dat": `<worksheet><sheetData>${row(inline("x"))}</sheetData></worksheet>`,
+  });
+  assert.equal(await markdown(file), "## S\n| x |\n| --- |");
+});
+
+test("a zip that is none of the three says which files are read", async () => {
+  await assert.rejects(convertToMarkdown({ buffer: zip({ "notes.txt": "hello" }) }), /\.docx, \.xlsx or \.pptx/);
 });
 
 test("a row number past the last row of a sheet is dropped, not counted on from", async () => {

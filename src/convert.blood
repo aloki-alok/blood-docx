@@ -263,7 +263,7 @@ pub fn convert(raw: [u8], options: Options) -> Output fails { zip.Error, xml.Err
 
 pub fn convert_or_explain(raw: [u8], options: Options) -> Result<Output, str> {
     let done = convert(raw, options) catch {
-        NotWord.NoDocument => return .Err("Could not find main document part. Are you sure this is a valid .docx file?"),
+        NotWord.NoDocument => return .Err("Could not find main document part. Are you sure this is a valid .docx, .xlsx or .pptx file?"),
         NotWord.NoBody => return .Err("Could not find the body element: are you sure this is a docx file?"),
         NotWord.TooLarge => return .Err("This file unpacks to more than the size limit"),
         NotWord.BinaryWorkbook => return .Err("This is a binary .xlsb workbook, which is not supported"),
