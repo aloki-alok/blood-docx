@@ -135,3 +135,8 @@ test("a row number past the last row of a sheet is dropped, not counted on from"
   const file = one('<row r="18446744073709551615"><c><v>1</v></c></row><row><c><v>2</v></c></row><row r="1"><c><v>3</v></c></row>');
   assert.equal(await markdown(file), "## S\n| 3 |\n| --- |");
 });
+
+test("a macro sheet's cells are read like any other sheet's", async () => {
+  const parts = { "xl/worksheets/sheet1.xml": '<xm:macrosheet xmlns:xm="urn:x"><sheetData><row><c t="str"><v>HALT()</v></c></row></sheetData></xm:macrosheet>' };
+  assert.equal(await markdown(xlsx([{ name: "Macro" }], { parts })), "## Macro\n| HALT() |\n| --- |");
+});

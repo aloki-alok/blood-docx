@@ -328,7 +328,7 @@ fn write_sheet(book: Book, name: str, raw: [u8], mut w: Writer) fails { xml.Erro
     if raw.len() == 0 { return }
     let r = Reader.open(raw)
     let .Some(root) = r.child()? else { return }
-    if !r.is(root, "worksheet") { return }
+    if !r.is(root, "worksheet") && !r.is(root, "macrosheet") { return }
     let cells: Vec<Filled> = []
     while r.child()? is .Some(section) {
         if r.is(section, "sheetData") { cells = read_cells(book, mut r)? } else { r.skip()? }
