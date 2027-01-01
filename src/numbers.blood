@@ -135,7 +135,7 @@ pub fn general(given: Decimal) -> str {
 }
 
 @derive(Eq, Copy, Show)
-enum Slot { Literal, Zero, Hash, Point, Exponent, General }
+enum Slot { Literal, Zero, Hash, Point, Exponent, General, Text }
 
 struct Token { slot: Slot, text: str }
 
@@ -307,7 +307,7 @@ fn read_section(code: [u8], from: u64) -> (Section, u64) {
         } else if lower(b) == 'h' || lower(b) == 's' {
             l.clock = true
         } else if b == '@' {
-            s.tokens.push(Token { slot: .General, text: "" })
+            s.tokens.push(Token { slot: .Text, text: "" })
         } else if b == '/' && digits {
             s.tokens.clear()
             s.tokens.push(Token { slot: .General, text: "" })
@@ -330,15 +330,24 @@ fn read_section(code: [u8], from: u64) -> (Section, u64) {
     (move s, at)
 }
 
+fn has_slot(s: Section, slot: Slot) -> bool {
+    for t in s.tokens { if t.slot == slot { return true } }
+    false
+}
+
 pub fn read_format(code: str) -> NumberFormat {
     let out = NumberFormat { sections: [] }
     let raw = std.bytes.of_str(if code.len() > LONGEST_CODE { "General" } else { code })
     let at: u64 = 0
-    while out.sections.len() < 4 {
+    for _ in 0..4 {
         let (section, end) = read_section(raw.view_of(), at)
-        out.sections.push(move section)
+        if !has_slot(section, .Text) { out.sections.push(move section) }
         if end >= raw.len() { break }
         at = end + 1
+    }
+    if out.sections.len() == 0 {
+        let (plain, _) = read_section(std.bytes.of_str("General").view_of(), 0)
+        out.sections.push(move plain)
     }
     move out
 }
@@ -447,6 +456,12 @@ fn shape_of(s: Section) -> Shape {
     shape
 }
 
+fn digit_text(d: Decimal, place: u64) -> str {
+    let digit = std.bytes.Bytes.new()
+    digit.push_byte(d.digit(place.to_i64()))
+    std.bytes.Bytes.into_str_lossy(move digit)
+}
+
 fn push_whole(mut out: std.bytes.Bytes, s: Section, shape: Shape, d: Decimal) {
     let first = s.tokens.len()
     let i = shape.split
@@ -457,6 +472,12 @@ fn push_whole(mut out: std.bytes.Bytes, s: Section, shape: Shape, d: Decimal) {
     let count = std.num.max(if d.point > 0 { d.point.to_u64() } else { 0 }, shape.least_whole)
     let parts: Vec<str> = []
     let used: u64 = 0
+    if shape.whole == 0 {
+        while used < count {
+            parts.push(digit_text(d, used))
+            used += 1
+        }
+    }
     i = shape.split
     while i > 0 {
         i -= 1
@@ -467,9 +488,7 @@ fn push_whole(mut out: std.bytes.Bytes, s: Section, shape: Shape, d: Decimal) {
             let take = if i == first { count - used } else { std.num.min(1, count - used) }
             for _ in 0..take {
                 if s.thousands && used > 0 && used % 3 == 0 { parts.push(",") }
-                let digit = std.bytes.Bytes.new()
-                digit.push_byte(d.digit(used.to_i64()))
-                parts.push(std.bytes.Bytes.into_str_lossy(move digit))
+                parts.push(digit_text(d, used))
                 used += 1
             }
         }
@@ -487,7 +506,15 @@ fn number(s: Section, given: Decimal, signed: bool) -> str {
     let out = std.bytes.Bytes.new()
     if shape.whole + shape.places == 0 {
         d.negative = false
-        for t in s.tokens { if t.slot == .General { out.push_str(general(d)) } else { out.push_str(t.text) } }
+        let written = false
+        for t in s.tokens {
+            if t.slot != .General {
+                out.push_str(t.text)
+            } else if !written {
+                out.push_str(general(d))
+                written = true
+            }
+        }
         let body = std.bytes.Bytes.into_str_lossy(move out)
         return if signed { "-$body" } else { body }
     }
