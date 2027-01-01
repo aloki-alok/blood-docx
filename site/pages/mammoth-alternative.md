@@ -46,4 +46,4 @@ Over 1,789 files, mammoth never wins. On a 355 KB file the process peaks at 103 
 
 ## When mammoth is the better pick
 
-It's 100 KB gzipped in the browser, and blood-docx is 281 KB. If your page converts one small file, mammoth loads sooner. It also has more than ten years of use behind it, and this project is new.
+It's 100 KB gzipped in the browser, and blood-docx is 172 KB. If your page converts one small file, mammoth loads sooner. It also has more than ten years of use behind it, and this project is new.

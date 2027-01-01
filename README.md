@@ -121,7 +121,7 @@ These are for Node.js:
 
 Across all 1,789 files that both packages read, the median is 14x, the worst is 3.5x, and mammoth never wins. The first call in a new process, loading included, is 3x to 17x faster. On a 355 KB file the process peaks at 103 MB, and mammoth's at 889 MB.
 
-**In the browser it's a bigger download:** 281 KB gzipped, against 100 KB for mammoth. It's 6x to 15x faster there. If your users convert one small file, mammoth is the better pick.
+**In the browser it's a bigger download:** 172 KB gzipped, against 100 KB for mammoth. After the first call it's 9x to 18x faster there, on three files in Chromium, WebKit and Firefox. If your users convert one small file, mammoth is the better pick.
 
 **Is it fast because of Blood?** Mostly it's the design: it reads the file once and writes the HTML as it goes. We wrote [the same design in Rust](https://github.com/aloki-alok/blood-docx/tree/v0.1.0/rival-rust) to check. On 7 files Rust takes 0.97 of Blood's time on average, which is a tie. Rust is up to 14% faster on long text, Blood is up to 16% faster on files with pictures, and Rust uses less memory.
 
@@ -159,7 +159,7 @@ tools/wheel.sh macos-arm64 macosx_15_0_arm64 dylib
 | Random documents | `node tests/fuzz.cjs <mammoth folder> 1 3000` |
 | Broken and hostile files | `node tests/hostile.cjs <mammoth folder> <list of files> 5` |
 
-A list is a text file with one .docx path per line. You need Blood 0.0.30, and a `wasm-ld` named in `BLOOD_WASM_LD`.
+A list is a text file with one .docx path per line. You need Blood 0.0.30, Node.js and uv. `tools/build.sh` fetches the linker and the other build tools at fixed versions.
 
 ## Thanks
 
