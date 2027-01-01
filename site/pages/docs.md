@@ -92,6 +92,7 @@ The [Excel to Markdown](../excel-to-markdown/) page shows a sheet and its output
 - If a format would show nothing, such as `;;;`, you get the stored number.
 - A format that shows words or a dash, such as a dash for zero, comes out as those words.
 - A zero in a format with only `#` digits, such as `$#`, comes out as `$0`.
+- A length of time always comes out as hours, minutes and seconds. In the format `[mm]:ss`, a day and a half is `36:00:00`, where Excel shows `2160:00`.
 - A fraction format with a percent sign or scaling commas gives the stored number. So does a format with more than 8 of those signs.
 - A shared formula cell with no saved value stays empty, and you get a warning.
 - Cells past column XFD or row 1,048,576 are left out.

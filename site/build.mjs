@@ -91,7 +91,7 @@ write("index.html", layout({ slug: "", up: "", title: "blood-docx: convert Word,
 const pages = fs.readdirSync(path.join(here, "pages")).map(readPage);
 for (const { slug, title, description, body } of pages) {
   write(`${slug}index.html`, layout({ slug, title, description, up: "../", content: `<article>${marked.parse(body).replaceAll("<table>", '<div class="wide" tabindex="0" role="region" aria-label="Table"><table>').replaceAll("</table>", "</table></div>")}</article>` }));
-  write(`${slug.slice(0, -1)}.md`, body.trimStart());
+  write(`${slug.slice(0, -1)}.md`, body.trimStart().replace(/\]\(\.\.\/([^)]*?)(\/?)\)/g, (_, to, folder) => `](${SITE}${to}${folder ? ".md" : ""})`));
 }
 write("sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${["", ...pages.map((p) => p.slug)].map((slug) => `<url><loc>${SITE}${slug}</loc></url>`).join("\n")}\n</urlset>\n`);
 write("robots.txt", `User-agent: *\nAllow: /\n\nSitemap: ${SITE}sitemap.xml\n`);
