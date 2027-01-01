@@ -49,9 +49,9 @@ test("speaker notes follow the slide under their own heading", async () => {
   assert.equal(await markdown(file), "<!-- Slide number: 1 -->\n# t\n\n### Notes:\nsay this\n\nand this\n\n<!-- Slide number: 2 -->");
 });
 
-test("a picture with alt text is kept, one without says nothing", async () => {
+test("a picture is a short link, with its alt text when it has one", async () => {
   const picture = (descr) => `<p:pic><p:nvPicPr><p:cNvPr id="3" name="Picture 2" descr="${descr}"/></p:nvPicPr><p:blipFill/><p:spPr/></p:pic>`;
-  assert.equal(await markdown(pptx([picture("a [red]\ncat") + picture("")])), "<!-- Slide number: 1 -->\n![a  red  cat](Picture2.jpg)");
+  assert.equal(await markdown(pptx([picture("a [red]\ncat") + picture("")])), "<!-- Slide number: 1 -->\n![a  red  cat](Picture2.jpg)\n\n![](Picture2.jpg)");
 });
 
 const points = (values) => values.map((v, i) => `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>`).join("");

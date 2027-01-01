@@ -147,8 +147,8 @@ fn picture_name(name: str) -> str {
 
 fn place_shape(mut deck: Deck, path: str, rel: Relations, move shape: Figure, mut blocks: Vec<Block>) fails { zip.Error, xml.Error, NotWord } {
     let title = shape.role == "title" || shape.role == "ctrTitle"
-    if shape.picture && !shape.alt.trim().is_empty() {
-        blocks.push(Block.Image { alt: shape.alt.clone(), name: picture_name(shape.name) })
+    if shape.picture {
+        blocks.push(Block.Image { alt: shape.alt.trim().clone(), name: picture_name(shape.name) })
     }
     if title {
         let spans: Vec<Span> = []
