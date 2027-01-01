@@ -31,6 +31,7 @@
     "blood-docx": "cli.js"
   },
   "browser": {
+    "./engine-node.js": "./engine-browser.js",
     "./files-node.js": "./files-browser.js"
   },
   "files": [
@@ -39,7 +40,10 @@
     "cli.js",
     "files-node.js",
     "files-browser.js",
+    "engine-node.js",
+    "engine-browser.js",
     "wasm-inline.js",
+    "wasm-browser.js",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md"
   ],

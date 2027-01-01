@@ -19,7 +19,8 @@ function loadScript(src, modules) {
 async function startEngine() {
   const files = await loadScript("engine-files-browser.js", {});
   const wasm = await loadScript("engine-wasm.js", {});
-  return loadScript("engine-index.js", { "./files-node.js": files, "./wasm-inline.js": wasm });
+  const loader = await loadScript("engine-loader.js", { "./wasm-browser.js": wasm });
+  return loadScript("engine-index.js", { "./files-node.js": files, "./engine-node.js": loader });
 }
 
 function loadEngine() {

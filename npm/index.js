@@ -1,5 +1,5 @@
 "use strict";
-const wasm = require("./wasm-inline.js");
+const engineBytes = require("./engine-node.js");
 const { readPath, readUri } = require("./files-node.js");
 
 const MEMORY_TO_DROP = 256 * 1024 * 1024;
@@ -10,12 +10,8 @@ const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 let compiled;
 let starting;
 
-function fromBase64(text) {
-  return typeof Buffer === "undefined" ? Uint8Array.from(atob(text), (c) => c.charCodeAt(0)) : Buffer.from(text, "base64");
-}
-
 async function start() {
-  compiled ??= WebAssembly.compile(fromBase64(wasm));
+  compiled ??= WebAssembly.compile(await engineBytes());
   const instance = await WebAssembly.instantiate(await compiled, {});
   instance.exports.__wasm_call_ctors?.();
   return { ...instance.exports, retired: false };

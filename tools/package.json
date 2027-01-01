@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "devDependencies": {
+    "@gfx/zopfli": "1.0.15",
+    "binaryen": "134.0.0"
+  }
+}

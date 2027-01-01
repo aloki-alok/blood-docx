@@ -145,7 +145,7 @@ jobs:
         run: |
           tar xzf packed/*.tgz
           cp -R npm/test package/test
-          node --test package/test/convert.test.js package/test/cli.test.js
+          node --test package/test/convert.test.js package/test/cli.test.js package/test/browser.test.js
 
   test-python:
     name: Python ${{ matrix.python }} on ${{ matrix.runner }}

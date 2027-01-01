@@ -63,8 +63,8 @@ ${script}</body>
 fs.rmSync(out, { recursive: true, force: true });
 fs.cpSync(path.join(here, "assets"), out, { recursive: true });
 fs.copyFileSync(path.join(here, "../docs/speed.svg"), path.join(out, "speed.svg"));
-for (const name of ["index.js", "files-browser.js"]) fs.copyFileSync(path.join(here, "../npm", name), path.join(out, `engine-${name}`));
-fs.copyFileSync(path.join(here, "../npm/wasm-inline.js"), path.join(out, "engine-wasm.js"));
+const ENGINE_FILES = { "index.js": "engine-index.js", "files-browser.js": "engine-files-browser.js", "engine-browser.js": "engine-loader.js", "wasm-browser.js": "engine-wasm.js" };
+for (const [from, to] of Object.entries(ENGINE_FILES)) fs.copyFileSync(path.join(here, "../npm", from), path.join(out, to));
 
 const file = sampleFile();
 write("supply-agreement.docx", file);
