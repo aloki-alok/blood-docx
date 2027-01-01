@@ -1,0 +1,43 @@
+namespace blood_docx
+
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let options = Options { markdown: true }
+        let file = ""
+        let rounds: u64 = 0
+        let i: u64 = 0
+        while i < args.len() {
+            match args[i] {
+                "--style-map" => { i += 1; options.style_map = std.sys.Fs.read_text(args[i])? },
+                "--no-default-styles" => options.default_styles = false,
+                "--id-prefix" => { i += 1; options.id_prefix = args[i].clone() },
+                "--keep-empty" => options.keep_empty = true,
+                "--markdown" => options.markdown = true,
+                "--html" => options.markdown = false,
+                "--text" => { options.markdown = false; options.raw_text = true },
+                "--rounds" => { i += 1; rounds = std.num.parse_u64(args[i]) ?? 0 },
+                _ => file = args[i].clone(),
+            }
+            i += 1
+        }
+        let raw = std.sys.Fs.read(file)?
+        for _ in 0..rounds {
+            let clock = std.time.Timer.start()
+            let size = (convert(raw, options) catch { _ => return 1 }).html.len()
+            std.sys.Stdio.write_out("${clock.elapsed_ns()} $size\n")?
+        }
+        if rounds > 0 { return 0 }
+        match convert_or_explain(raw, options) {
+            .Ok(result) => {
+                std.sys.Stdio.write_out(result.html)?
+                for m in result.messages { std.sys.Stdio.eprintln("${if m.failed { "error" } else { "warning" }}: ${m.text}") }
+                0
+            },
+            .Err(reason) => {
+                std.sys.Stdio.eprintln("fatal: $reason")
+                1
+            },
+        }
+    }
+}

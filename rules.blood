@@ -1,0 +1,301 @@
+namespace blood_docx
+
+@derive(Eq, Copy, Show)
+pub enum Subject { Paragraph, Run, Table, Bold, Italic, Underline, Strikethrough, AllCaps, SmallCaps, Highlight, CommentReference, Break }
+
+@derive(Eq, Copy, Show)
+pub enum NameTest { Any, Equals, StartsWith }
+
+pub struct Rule {
+    pub subject: Subject
+    pub style_id: Option<str>
+    pub name_test: NameTest
+    pub name: str
+    pub listed: bool
+    pub ordered: bool
+    pub level: u64
+    pub value: Option<str>
+    pub ignore: bool
+    pub path: Vec<Elem>
+}
+
+pub struct Query {
+    pub subject: Subject
+    pub style_id: Option<str> = .None
+    pub style_name: Option<str> = .None
+    pub listed: bool = false
+    pub ordered: bool = false
+    pub level: u64 = 0
+    pub value: str = ""
+}
+
+@derive(Eq, Show)
+pub struct BadRule { at: u64, wanted: str }
+
+pub const DEFAULT_RULES: str = """
+p.Heading1 => h1:fresh
+p.Heading2 => h2:fresh
+p.Heading3 => h3:fresh
+p.Heading4 => h4:fresh
+p.Heading5 => h5:fresh
+p.Heading6 => h6:fresh
+p[style-name='Heading 1'] => h1:fresh
+p[style-name='Heading 2'] => h2:fresh
+p[style-name='Heading 3'] => h3:fresh
+p[style-name='Heading 4'] => h4:fresh
+p[style-name='Heading 5'] => h5:fresh
+p[style-name='Heading 6'] => h6:fresh
+p.Heading => h1:fresh
+p[style-name='Heading'] => h1:fresh
+r[style-name='Strong'] => strong
+p[style-name='footnote text'] => p:fresh
+r[style-name='footnote reference'] =>
+p[style-name='endnote text'] => p:fresh
+r[style-name='endnote reference'] =>
+p[style-name='annotation text'] => p:fresh
+r[style-name='annotation reference'] =>
+p[style-name='Footnote'] => p:fresh
+r[style-name='Footnote anchor'] =>
+p[style-name='Endnote'] => p:fresh
+r[style-name='Endnote anchor'] =>
+p:unordered-list(1) => ul > li:fresh
+p:unordered-list(2) => ul|ol > li > ul > li:fresh
+p:unordered-list(3) => ul|ol > li > ul|ol > li > ul > li:fresh
+p:unordered-list(4) => ul|ol > li > ul|ol > li > ul|ol > li > ul > li:fresh
+p:unordered-list(5) => ul|ol > li > ul|ol > li > ul|ol > li > ul|ol > li > ul > li:fresh
+p:ordered-list(1) => ol > li:fresh
+p:ordered-list(2) => ul|ol > li > ol > li:fresh
+p:ordered-list(3) => ul|ol > li > ul|ol > li > ol > li:fresh
+p:ordered-list(4) => ul|ol > li > ul|ol > li > ul|ol > li > ol > li:fresh
+p:ordered-list(5) => ul|ol > li > ul|ol > li > ul|ol > li > ul|ol > li > ol > li:fresh
+r[style-name='Hyperlink'] =>
+p[style-name='Normal'] => p:fresh
+p.Body => p:fresh
+p[style-name='Body'] => p:fresh
+"""
+
+struct Cursor { src: str, at: u64 }
+
+fn Cursor.peek(c: Cursor) -> u8 { if c.at < c.src.len() { c.src.byte(c.at) } else { 0 } }
+
+fn Cursor.eat(mut c: Cursor, lit: str) -> bool {
+    if c.at + lit.len() > c.src.len() || c.src[c.at..c.at + lit.len()] != lit { return false }
+    c.at += lit.len()
+    true
+}
+
+fn Cursor.need(mut c: Cursor, lit: str) fails { BadRule } {
+    if !c.eat(lit) { fail BadRule { at: c.at, wanted: lit.clone() } }
+}
+
+fn Cursor.spaces(mut c: Cursor) -> u64 {
+    let from = c.at
+    while c.peek() == ' ' || c.peek() == '\t' { c.at += 1 }
+    c.at - from
+}
+
+fn Cursor.need_spaces(mut c: Cursor) fails { BadRule } {
+    if c.spaces() == 0 { fail BadRule { at: c.at, wanted: "whitespace" } }
+}
+
+fn escape_char(mut out: std.bytes.Bytes, b: u8) {
+    out.push_byte(if b == 'n' { '\n' } else if b == 'r' { '\r' } else if b == 't' { '\t' } else { b })
+}
+
+fn Cursor.ident(mut c: Cursor) -> str fails { BadRule } {
+    let out = std.bytes.Bytes.new()
+    loop {
+        let b = c.peek()
+        let letter = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '-' || b == '_'
+        let digit = b >= '0' && b <= '9'
+        if letter || (digit && out.len() > 0) {
+            out.push_byte(b)
+            c.at += 1
+        } else if b == '\\' && c.at + 1 < c.src.len() {
+            escape_char(mut out, c.src.byte(c.at + 1))
+            c.at += 2
+        } else {
+            break
+        }
+    }
+    if out.len() == 0 { fail BadRule { at: c.at, wanted: "identifier" } }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn Cursor.quoted(mut c: Cursor) -> str fails { BadRule } {
+    c.need("'")?
+    let out = std.bytes.Bytes.new()
+    loop {
+        if c.at >= c.src.len() { fail BadRule { at: c.at, wanted: "'" } }
+        let b = c.peek()
+        c.at += 1
+        if b == '\'' { break }
+        if b == '\\' && c.at < c.src.len() {
+            escape_char(mut out, c.peek())
+            c.at += 1
+        } else {
+            out.push_byte(b)
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn Cursor.integer(mut c: Cursor) -> u64 fails { BadRule } {
+    let from = c.at
+    while c.peek() >= '0' && c.peek() <= '9' { c.at += 1 }
+    std.num.parse_u64(c.src[from..c.at]) catch { _ => fail BadRule { at: from, wanted: "integer" } }
+}
+
+fn blank(subject: Subject) -> Rule {
+    Rule {
+        subject, style_id: .None, name_test: .Any, name: "", listed: false, ordered: false,
+        level: 0, value: .None, ignore: false, path: [],
+    }
+}
+
+fn read_suffixes(mut c: Cursor, mut r: Rule) fails { BadRule } {
+    loop {
+        if c.eat(".") {
+            r.style_id = .Some(c.ident()?)
+        } else if c.eat("[style-name") {
+            if c.eat("^=") { r.name_test = .StartsWith } else { c.need("=")?; r.name_test = .Equals }
+            r.name = std.text.upper(c.quoted()?)
+            c.need("]")?
+        } else if r.subject is .Paragraph && c.eat(":") {
+            r.ordered = c.eat("ordered-list")
+            if !r.ordered { c.need("unordered-list")? }
+            c.need("(")?
+            r.level = c.integer()?
+            r.listed = true
+            c.need(")")?
+        } else {
+            break
+        }
+    }
+}
+
+fn read_subject(mut c: Cursor) -> Rule fails { BadRule } {
+    let at = c.at
+    let word = c.ident()?
+    let subject: Subject = match word {
+        "p" => .Paragraph,
+        "r" => .Run,
+        "table" => .Table,
+        "b" => .Bold,
+        "i" => .Italic,
+        "u" => .Underline,
+        "strike" => .Strikethrough,
+        "all-caps" => .AllCaps,
+        "small-caps" => .SmallCaps,
+        "highlight" => .Highlight,
+        "comment-reference" => .CommentReference,
+        "br" => .Break,
+        _ => { fail BadRule { at, wanted: "element type" } },
+    }
+    let r = blank(subject)
+    match subject {
+        .Paragraph | .Run | .Table => read_suffixes(mut c, mut r)?,
+        .Highlight => {
+            if c.eat("[color=") { r.value = .Some(c.quoted()?); c.need("]")? }
+        },
+        .Break => {
+            c.need("[type=")?
+            r.value = .Some(c.quoted()?)
+            c.need("]")?
+        },
+        _ => {},
+    }
+    move r
+}
+
+fn add_attr(mut e: Elem, name: str, move value: str, joins: bool) {
+    for i in 0..e.attrs.len() {
+        if e.attrs[i].name == name {
+            e.attrs[i].value = if joins { "${e.attrs[i].value} $value" } else { value.clone() }
+            return
+        }
+    }
+    e.attrs.push(Attr { name: name.clone(), value })
+}
+
+fn read_element(mut c: Cursor) -> Elem fails { BadRule } {
+    let e = Elem { tags: [c.ident()?], attrs: [], fresh: false, separator: "" }
+    while c.eat("|") { e.tags.push(c.ident()?) }
+    loop {
+        if c.eat(".") {
+            add_attr(mut e, "class", c.ident()?, true)
+        } else if c.eat("[") {
+            let name = c.ident()?
+            c.need("=")?
+            add_attr(mut e, name, c.quoted()?, false)
+            c.need("]")?
+        } else {
+            break
+        }
+    }
+    if c.eat(":fresh") { e.fresh = true }
+    if c.eat(":separator(") {
+        e.separator = c.quoted()?
+        c.need(")")?
+    }
+    move e
+}
+
+const MAX_PATH: u64 = 100
+
+pub fn read_rule(line: str) -> Rule fails { BadRule } {
+    let c = Cursor { src: line.clone(), at: 0 }
+    let r = read_subject(mut c)?
+    c.need_spaces()?
+    c.need("=>")?
+    if c.at == c.src.len() { return move r }
+    c.need_spaces()?
+    if c.eat("!") {
+        r.ignore = true
+    } else if c.at < c.src.len() {
+        r.path.push(read_element(mut c)?)
+        while c.at < c.src.len() {
+            c.need_spaces()?
+            c.need(">")?
+            c.need_spaces()?
+            if r.path.len() == MAX_PATH { fail BadRule { at: c.at, wanted: "at most $MAX_PATH elements" } }
+            r.path.push(read_element(mut c)?)
+        }
+    }
+    if c.at != c.src.len() { fail BadRule { at: c.at, wanted: "end" } }
+    move r
+}
+
+pub fn read_rules(text: str, mut into: Vec<Rule>, mut log: Vec<str>) {
+    for raw in text.split("\n") {
+        let line = raw.trim()
+        if line.is_empty() || line.starts_with("#") { continue }
+        let r = try read_rule(line)
+        match move r {
+            .Ok(rule) => into.push(move rule),
+            .Err(e) => log.push("Did not understand this style mapping, so ignored it: $line\nError was at character number ${e.at + 1}: Expected ${e.wanted}"),
+        }
+    }
+}
+
+pub fn Rule.matches(r: Rule, q: Query) -> bool {
+    if r.subject != q.subject { return false }
+    if r.style_id is .Some(want) {
+        if q.style_id is .Some(have) { if have != want { return false } } else { return false }
+    }
+    if !(r.name_test is .Any) {
+        let .Some(have) = q.style_name else { return false }
+        if have.is_empty() { return false }
+        let upper = std.text.upper(have)
+        let ok = if r.name_test is .Equals { upper == r.name } else { upper.starts_with(r.name) }
+        if !ok { return false }
+    }
+    if r.listed && !(q.listed && q.level + 1 == r.level && q.ordered == r.ordered) { return false }
+    if r.value is .Some(want) { if q.value != want { return false } }
+    true
+}
+
+pub fn find_rule(rules: Vec<Rule>, q: Query) -> Option<u64> {
+    for i in 0..rules.len() { if rules[i].matches(q) { return .Some(i) } }
+    .None
+}

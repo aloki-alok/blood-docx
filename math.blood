@@ -1,0 +1,531 @@
+namespace blood_docx
+
+@derive(Copy)
+struct Maths { aligned: bool }
+
+fn math_children(t: Tree, mut out: std.bytes.Bytes, id: u32, m: Maths) {
+    if id == NIL { return }
+    let n = t.nodes[id.to_u64()].first
+    while n != NIL {
+        math(t, mut out, n, m)
+        end_command(mut out)
+        n = t.nodes[n.to_u64()].next
+    }
+}
+
+const LONGEST_COMMAND: u64 = 24
+
+fn end_command(mut out: std.bytes.Bytes) {
+    let letters: u64 = 0
+    while letters < out.len() && letters < LONGEST_COMMAND && is_letter(out.byte(out.len() - 1 - letters)) { letters += 1 }
+    if letters > 0 && letters < out.len() && out.byte(out.len() - 1 - letters) == '\\' { out.push_byte(' ') }
+}
+
+fn math_child(t: Tree, id: u32, name: str) -> u32 {
+    if id == NIL { return NIL }
+    let n = t.nodes[id.to_u64()].first
+    while n != NIL {
+        if t.nodes[n.to_u64()].tag.in_maths() && t.local(n) == name { return n }
+        n = t.nodes[n.to_u64()].next
+    }
+    NIL
+}
+
+fn math_setting(t: Tree, id: u32, holder: str, name: str) -> Option<str> {
+    let found = math_child(t, math_child(t, id, holder), name)
+    if found == NIL { .None } else { .Some(t.attr(found, .M, "val") ?? "") }
+}
+
+fn math_switch(t: Tree, id: u32, holder: str, name: str) -> bool {
+    match math_setting(t, id, holder, name) {
+        .Some(v) => v != "0" && v != "off" && v != "false",
+        .None => false,
+    }
+}
+
+fn math_part(t: Tree, id: u32, name: str, m: Maths) -> str {
+    let out = std.bytes.Bytes.new()
+    math_children(t, mut out, math_child(t, id, name), m)
+    std.bytes.Bytes.into_str_lossy(move out).trim().clone()
+}
+
+fn one_symbol(s: str) -> bool {
+    if s.is_empty() { return false }
+    if s.byte(0) != '\\' {
+        let size: u64 = if s.byte(0) < 0x80 { 1 } else if s.byte(0) < 0xE0 { 2 } else if s.byte(0) < 0xF0 { 3 } else { 4 }
+        return s.len() == size
+    }
+    for i in 1..s.len() {
+        let b = s.byte(i)
+        if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')) { return false }
+    }
+    true
+}
+
+fn math_base(s: str) -> str { if one_symbol(s) { s.clone() } else { "{$s}" } }
+
+fn math_scripts(t: Tree, id: u32, m: Maths) -> str {
+    let low = math_part(t, id, "sub", m)
+    let high = math_part(t, id, "sup", m)
+    "${if low.is_empty() { "" } else { "_{$low}" }}${if high.is_empty() { "" } else { "^{$high}" }}"
+}
+
+fn math_fraction(t: Tree, id: u32, m: Maths) -> str {
+    let over = math_part(t, id, "num", m)
+    let under = math_part(t, id, "den", m)
+    match math_setting(t, id, "fPr", "type") ?? "bar" {
+        "noBar" => "\\genfrac{}{}{0pt}{}{$over}{$under}",
+        "lin" | "skw" => "{$over}/{$under}",
+        _ => "\\frac{$over}{$under}",
+    }
+}
+
+fn math_root(t: Tree, id: u32, m: Maths) -> str {
+    let degree = if math_switch(t, id, "radPr", "degHide") { "" } else { math_part(t, id, "deg", m) }
+    let inside = math_part(t, id, "e", m)
+    if degree.is_empty() { "\\sqrt{$inside}" } else if degree.contains("[") || degree.contains("]") { "\\sqrt[{$degree}]{$inside}" } else { "\\sqrt[$degree]{$inside}" }
+}
+
+fn math_fence(s: str) -> Option<str> {
+    let name = match s {
+        "" => ".",
+        "(" | ")" | "[" | "]" | "/" => s.clone(),
+        "{" => "\\{", "}" => "\\}", "|" | "∣" => "\\vert", "‖" | "∥" => "\\Vert",
+        "⌈" => "\\lceil", "⌉" => "\\rceil", "⌊" => "\\lfloor", "⌋" => "\\rfloor",
+        "\u{2329}" | "\u{27E8}" | "\u{3008}" | "<" => "\\langle", "\u{232A}" | "\u{27E9}" | "\u{3009}" | ">" => "\\rangle",
+        _ => return .None,
+    }
+    .Some(name)
+}
+
+fn maths_text(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    push_maths(mut out, s, Maths { aligned: false })
+    std.bytes.Bytes.into_str_lossy(move out).trim().clone()
+}
+
+fn is_combining(code: u32) -> bool {
+    (code >= 0x300 && code <= 0x36F) || (code >= 0x1AB0 && code <= 0x1AFF) || (code >= 0x1DC0 && code <= 0x1DFF)
+        || (code >= 0x20D0 && code <= 0x20FF) || (code >= 0xFE20 && code <= 0xFE2F)
+}
+
+fn math_mark(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for c in s.chars() {
+        if !is_combining(c) {
+            out.push_str(maths_text(std.text.from_scalar(c)))
+            continue
+        }
+        out.push_str("\\text{U+")
+        for shift in [12u32, 8, 4, 0] { out.push_byte(std.bytes.of_str("0123456789ABCDEF")[((c >> shift) & 15).to_u64()]) }
+        out.push_byte('}')
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+fn math_opening(s: str) -> str { if math_fence(s) is .Some(f) { "\\left$f " } else { "${maths_text(s)} \\left. " } }
+
+fn math_closing(s: str) -> str { if math_fence(s) is .Some(f) { " \\right$f" } else { " \\right. ${maths_text(s)}" } }
+
+fn math_between(s: str) -> str { if math_fence(s) is .Some(f) { " \\middle$f " } else { " ${maths_text(s)} " } }
+
+fn math_fenced(t: Tree, id: u32, m: Maths) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str(math_opening(math_setting(t, id, "dPr", "begChr") ?? "("))
+    let between = math_between(math_setting(t, id, "dPr", "sepChr") ?? "|")
+    let count: u64 = 0
+    let n = t.nodes[id.to_u64()].first
+    while n != NIL {
+        if t.local(n) == "e" {
+            if count > 0 { out.push_str(between) }
+            let part = std.bytes.Bytes.new()
+            math_children(t, mut part, n, m)
+            out.push_str(std.bytes.Bytes.into_str_lossy(move part).trim())
+            count += 1
+        }
+        n = t.nodes[n.to_u64()].next
+    }
+    out.push_str(math_closing(math_setting(t, id, "dPr", "endChr") ?? ")"))
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+fn math_operator(t: Tree, id: u32, m: Maths) -> str {
+    let sign = match math_setting(t, id, "naryPr", "chr") ?? "∫" {
+        "∑" => "\\sum", "∏" => "\\prod", "∐" => "\\coprod", "∫" => "\\int", "∬" => "\\iint", "∭" => "\\iiint",
+        "∮" => "\\oint", "⋀" => "\\bigwedge", "⋁" => "\\bigvee", "⋂" => "\\bigcap", "⋃" => "\\bigcup",
+        "⨀" => "\\bigodot", "⨁" => "\\bigoplus", "⨂" => "\\bigotimes", "⨄" => "\\biguplus", "⨆" => "\\bigsqcup",
+        other => "\\mathop{${maths_text(other)}}",
+    }
+    "$sign${math_scripts(t, id, m)} ${math_part(t, id, "e", m)}"
+}
+
+fn only_runs(t: Tree, id: u32) -> bool {
+    let n = t.nodes[id.to_u64()].first
+    while n != NIL {
+        let name = t.local(n)
+        if name != "r" && name != "ctrlPr" { return false }
+        if t.child(n, .Sym) is .Some(_) { return false }
+        n = t.nodes[n.to_u64()].next
+    }
+    true
+}
+
+fn math_words(t: Tree, id: u32) -> str {
+    let out = std.bytes.Bytes.new()
+    let run = t.nodes[id.to_u64()].first
+    while run != NIL {
+        let n = t.nodes[run.to_u64()].first
+        while n != NIL {
+            if t.nodes[n.to_u64()].tag is .MathText { out.push_str(text_of(t, n)) }
+            n = t.nodes[n.to_u64()].next
+        }
+        run = t.nodes[run.to_u64()].next
+    }
+    std.bytes.Bytes.into_str_lossy(move out).trim().clone()
+}
+
+fn named_function(name: str) -> bool {
+    match name {
+        "sin" | "cos" | "tan" | "cot" | "sec" | "csc" | "arcsin" | "arccos" | "arctan" | "sinh" | "cosh" | "tanh" | "coth"
+            | "log" | "ln" | "lg" | "exp" | "det" | "gcd" | "lim" | "max" | "min" | "sup" | "inf" | "dim" | "ker" | "hom" | "deg" | "arg" | "Pr" => true,
+        _ => false,
+    }
+}
+
+fn math_name(t: Tree, id: u32, m: Maths) -> str {
+    if id == NIL { return "" }
+    if only_runs(t, id) {
+        let name = math_words(t, id)
+        if named_function(name) { return "\\$name" }
+        let letters = name.len() > 1
+        for b in std.bytes.of_str(name) { if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')) { letters = false } }
+        if letters { return "\\operatorname{$name}" }
+    }
+    let out = std.bytes.Bytes.new()
+    let n = t.nodes[id.to_u64()].first
+    while n != NIL {
+        match t.local(n) {
+            "limLow" => out.push_str(math_limit(t, n, false, m)),
+            "limUpp" => out.push_str(math_limit(t, n, true, m)),
+            "sSub" | "sSup" | "sSubSup" => {
+                let base = math_name(t, math_child(t, n, "e"), m)
+                out.push_str(if base.contains("^") || base.contains("_") { "{$base}" } else { base })
+                out.push_str(math_scripts(t, n, m))
+            },
+            _ => math(t, mut out, n, m),
+        }
+        end_command(mut out)
+        n = t.nodes[n.to_u64()].next
+    }
+    std.bytes.Bytes.into_str_lossy(move out).trim().clone()
+}
+
+fn math_limit(t: Tree, id: u32, above: bool, m: Maths) -> str {
+    let body = math_child(t, id, "e")
+    let limit = math_part(t, id, "lim", m)
+    if body == NIL { return limit }
+    if !above && only_runs(t, body) && named_function(math_words(t, body)) { return "\\${math_words(t, body)}_{$limit}" }
+    "${if above { "\\overset" } else { "\\underset" }}{$limit}{${math_name(t, body, m)}}"
+}
+
+fn math_accent(t: Tree, id: u32, m: Maths) -> str {
+    accented(math_setting(t, id, "accPr", "chr") ?? "\u{302}", math_part(t, id, "e", m))
+}
+
+fn accented(sign: str, inside: str) -> str {
+    let name = match sign {
+        "" => return inside.clone(),
+        "\u{338}" => return "\\not $inside ",
+        "\u{302}" | "^" | "ˆ" => "hat", "\u{300}" | "`" => "grave", "\u{301}" | "´" => "acute", "\u{303}" | "~" | "˜" => "tilde",
+        "\u{304}" | "¯" => "bar", "\u{305}" | "‾" => "overline", "\u{306}" | "˘" => "breve", "\u{307}" | "˙" => "dot",
+        "\u{308}" | "¨" => "ddot", "\u{20DB}" => "dddot", "\u{30A}" | "˚" => "mathring", "\u{30C}" | "ˇ" => "check",
+        "\u{20D6}" | "←" => "overleftarrow", "\u{20D7}" | "→" => "vec", "\u{20E1}" | "↔" => "overleftrightarrow", "\u{332}" | "\u{331}" => "underline",
+        "\u{33F}" => return "\\overline{\\overline{$inside}}",
+        "\u{20DC}" => return "\\overset{....}{$inside}",
+        "\u{20D0}" => return "\\overset{\\leftharpoonup}{$inside}",
+        "\u{20D1}" => return "\\overset{\\rightharpoonup}{$inside}",
+        _ => return "\\overset{${math_mark(sign)}}{$inside}",
+    }
+    "\\$name{$inside}"
+}
+
+fn math_group(t: Tree, id: u32, m: Maths) -> str {
+    let inside = math_part(t, id, "e", m)
+    let sign = math_setting(t, id, "groupChrPr", "chr") ?? "⏟"
+    match sign {
+        "⏟" => "\\underbrace{$inside}",
+        "⏞" => "\\overbrace{$inside}",
+        "→" => "\\overrightarrow{$inside}",
+        "←" => "\\overleftarrow{$inside}",
+        _ => {
+            let above = (math_setting(t, id, "groupChrPr", "pos") ?? "bot") == "top"
+            "${if above { "\\overset" } else { "\\underset" }}{${math_mark(sign)}}{$inside}"
+        },
+    }
+}
+
+fn math_rows(t: Tree, id: u32, row: str, between: str, m: Maths) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = t.nodes[id.to_u64()].first
+    while n != NIL {
+        if t.local(n) == row {
+            if !out.is_empty() { out.push_str(between) }
+            if row == "mr" {
+                out.push_str(math_rows(t, n, "e", " & ", m))
+            } else {
+                let part = std.bytes.Bytes.new()
+                math_children(t, mut part, n, m)
+                let text = std.bytes.Bytes.into_str_lossy(move part).trim().clone()
+                out.push_str(if text.is_empty() { "{}" } else { text })
+            }
+        }
+        n = t.nodes[n.to_u64()].next
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+fn math_font(t: Tree, id: u32) -> str {
+    match math_setting(t, id, "rPr", "scr") ?? "" {
+        "double-struck" => "mathbb", "script" => "mathcal", "fraktur" => "mathfrak", "sans-serif" => "mathsf", "monospace" => "mathtt",
+        _ => match math_setting(t, id, "rPr", "sty") ?? "" { "b" | "bi" => "mathbf", _ => "" },
+    }
+}
+
+fn math_run(t: Tree, mut out: std.bytes.Bytes, id: u32, m: Maths) {
+    let words = math_switch(t, id, "rPr", "nor") || (math_setting(t, id, "rPr", "nor") == .Some(""))
+    let font = math_font(t, id)
+    let n = t.nodes[id.to_u64()].first
+    while n != NIL {
+        match t.nodes[n.to_u64()].tag {
+            .MathText | .T => if words { push_math_words(mut out, text_of(t, n)) } else { push_styled(mut out, text_of(t, n), font, m) },
+            .Sym => if symbol_of(t, n) is .Some(v) { push_maths(mut out, std.text.from_scalar(v), m) } else { out.push_str("\\square ") },
+            .Tab | .Br => out.push_str("\\;"),
+            _ => {},
+        }
+        n = t.nodes[n.to_u64()].next
+    }
+}
+
+fn is_letter(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+
+fn styled_end(bytes: [u8], from: u64) -> u64 {
+    let letters = is_letter(bytes[from])
+    let to = from
+    while to < bytes.len() && bytes[to] != '&' && is_letter(bytes[to]) == letters { to += 1 }
+    if letters {
+        while to + 1 < bytes.len() && (bytes[to] == 0xCC || (bytes[to] == 0xCD && bytes[to + 1] < 0xB0)) { to += 2 }
+        while to + 2 < bytes.len() && bytes[to] == 0xE2 && bytes[to + 1] == 0x83 && bytes[to + 2] >= 0x90 { to += 3 }
+    }
+    if to == from { from + 1 } else { to }
+}
+
+fn push_styled(mut out: std.bytes.Bytes, text: str, font: str, m: Maths) {
+    if font.is_empty() {
+        push_maths(mut out, text, m)
+        return
+    }
+    let bytes = std.bytes.of_str(text)
+    let from: u64 = 0
+    while from < bytes.len() {
+        let to = styled_end(bytes, from)
+        let letters = is_letter(bytes[from])
+        if bytes[from] != '&' && (letters || font == "mathbf") {
+            let part = maths_text(text[from..to])
+            if !part.is_empty() { out.push_str("\\${if letters { font } else { "boldsymbol" }}{$part}") }
+        } else {
+            push_maths(mut out, text[from..to], m)
+        }
+        from = to
+    }
+}
+
+fn push_math_words(mut out: std.bytes.Bytes, text: str) {
+    if text.is_empty() { return }
+    out.push_str("\\text{")
+    for b in std.bytes.of_str(text) {
+        match b {
+            '{' | '}' | '_' | '#' | '&' | '$' | '%' => { out.push_byte('\\'); out.push_byte(b) },
+            '\\' => out.push_str("\\textbackslash "),
+            '^' => out.push_str("\\textasciicircum "),
+            '~' => out.push_str("\\textasciitilde "),
+            '\n' | '\r' | '\t' => out.push_byte(' '),
+            _ => out.push_byte(b),
+        }
+    }
+    out.push_byte('}')
+}
+
+fn math(t: Tree, mut out: std.bytes.Bytes, id: u32, m: Maths) {
+    match t.nodes[id.to_u64()].tag {
+        .MathPart => math_piece(t, mut out, id, m),
+        .R => math_run(t, mut out, id, m),
+        .Math | .MathBlock | .Container | .Sdt | .SdtContent | .Hyperlink | .Other => math_children(t, mut out, id, m),
+        .AlternateContent => math_choice(t, mut out, id, m),
+        _ => {},
+    }
+}
+
+fn math_choice(t: Tree, mut out: std.bytes.Bytes, id: u32, m: Maths) {
+    let before = out.len()
+    let n = t.nodes[id.to_u64()].first
+    while n != NIL && out.len() == before {
+        if t.nodes[n.to_u64()].tag is .Other { math_children(t, mut out, n, m) }
+        n = t.nodes[n.to_u64()].next
+    }
+    if out.len() == before { math_children(t, mut out, t.child_or_nil(id, .Fallback), m) }
+}
+
+fn math_piece(t: Tree, mut out: std.bytes.Bytes, id: u32, around: Maths) {
+    match t.local(id) {
+        "r" => { math_run(t, mut out, id, around); return },
+        "box" | "e" | "num" | "den" | "sub" | "sup" | "lim" | "fName" | "deg" => { math_children(t, mut out, id, around); return },
+        _ => {},
+    }
+    let m = Maths { aligned: false }
+    match t.local(id) {
+        "f" => out.push_str(math_fraction(t, id, m)),
+        "sSub" | "sSup" | "sSubSup" => out.push_str("${math_base(math_part(t, id, "e", m))}${math_scripts(t, id, m)}"),
+        "sPre" => out.push_str("{}${math_scripts(t, id, m)}${math_base(math_part(t, id, "e", m))}"),
+        "rad" => out.push_str(math_root(t, id, m)),
+        "d" => out.push_str(math_fenced(t, id, m)),
+        "nary" => out.push_str(math_operator(t, id, m)),
+        "func" => out.push_str("${math_name(t, math_child(t, id, "fName"), m)} ${math_part(t, id, "e", m)}"),
+        "limLow" => out.push_str(math_limit(t, id, false, m)),
+        "limUpp" => out.push_str(math_limit(t, id, true, m)),
+        "acc" => out.push_str(math_accent(t, id, m)),
+        "bar" => out.push_str("${if (math_setting(t, id, "barPr", "pos") ?? "bot") == "top" { "\\overline" } else { "\\underline" }}{${math_part(t, id, "e", m)}}"),
+        "groupChr" => out.push_str(math_group(t, id, m)),
+        "m" => out.push_str("\\begin{matrix}${math_rows(t, id, "mr", " \\\\ ", m)}\\end{matrix}"),
+        "eqArr" => out.push_str("\\begin{aligned}${math_rows(t, id, "e", " \\\\ ", Maths { aligned: true })}\\end{aligned}"),
+        "borderBox" => out.push_str("\\boxed{${math_part(t, id, "e", m)}}"),
+        "phant" => out.push_str("\\phantom{${math_part(t, id, "e", m)}}"),
+        _ => {},
+    }
+}
+
+fn letter_shape(code: u32) -> Option<(str, u32)> {
+    if code == 0x210E { return .Some(("", 7 + 26)) }
+    if code < 0x1D400 || code > 0x1D6A3 { return .None }
+    let style = (code - 0x1D400) / 52
+    let shape = match style {
+        0 | 2 => "mathbf", 1 => "", 3 | 4 => "mathcal", 5 | 7 => "mathfrak", 6 => "mathbb", 12 => "mathtt", _ => "mathsf",
+    }
+    .Some((shape, (code - 0x1D400) % 52))
+}
+
+fn plain_greek(code: u32) -> u32 {
+    if code < 0x1D6A8 || code > 0x1D7C9 { return code }
+    let place = (code - 0x1D6A8) % 58
+    if place < 17 { return 0x391 + place }
+    if place == 17 { return 0x3F4 }
+    if place < 25 { return 0x391 + place }
+    if place == 25 { return 0x2207 }
+    if place < 51 { return 0x3B1 + place - 26 }
+    match place { 51 => 0x2202, 52 => 0x3F5, 53 => 0x3D1, 54 => 0x3F0, 55 => 0x3D5, 56 => 0x3F1, _ => 0x3D6 }
+}
+
+fn math_command(code: u32) -> str {
+    match code {
+        0x393 => "Gamma", 0x394 => "Delta", 0x398 | 0x3F4 => "Theta", 0x39B => "Lambda", 0x39E => "Xi", 0x3A0 => "Pi", 0x3A3 => "Sigma",
+        0x3A5 => "Upsilon", 0x3A6 => "Phi", 0x3A8 => "Psi", 0x3A9 => "Omega",
+        0x3B1 => "alpha", 0x3B2 => "beta", 0x3B3 => "gamma", 0x3B4 => "delta", 0x3B5 => "varepsilon", 0x3B6 => "zeta", 0x3B7 => "eta", 0x3B8 => "theta",
+        0x3B9 => "iota", 0x3BA => "kappa", 0x3BB => "lambda", 0x3BC => "mu", 0x3BD => "nu", 0x3BE => "xi", 0x3C0 => "pi", 0x3C1 => "rho",
+        0x3C2 => "varsigma", 0x3C3 => "sigma", 0x3C4 => "tau", 0x3C5 => "upsilon", 0x3C6 => "varphi", 0x3C7 => "chi", 0x3C8 => "psi", 0x3C9 => "omega",
+        0x3D1 => "vartheta", 0x3D5 => "phi", 0x3D6 => "varpi", 0x3F0 => "varkappa", 0x3F1 => "varrho", 0x3F5 => "epsilon",
+        0x2190 => "leftarrow", 0x2191 => "uparrow", 0x2192 => "to", 0x2193 => "downarrow", 0x2194 => "leftrightarrow",
+        0x21D0 => "Leftarrow", 0x21D2 => "Rightarrow", 0x21D4 => "Leftrightarrow", 0x21A6 => "mapsto",
+        0x2200 => "forall", 0x2202 => "partial", 0x2203 => "exists", 0x2205 => "emptyset", 0x2207 => "nabla", 0x2208 => "in", 0x2209 => "notin", 0x220B => "ni",
+        0x2211 => "sum", 0x220F => "prod", 0x222B => "int", 0x221A => "surd", 0x221E => "infty", 0x221D => "propto", 0x2220 => "angle",
+        0x2227 => "land", 0x2228 => "lor", 0x2229 => "cap", 0x222A => "cup", 0x2234 => "therefore", 0x223C => "sim", 0x2245 => "cong", 0x2248 => "approx",
+        0x2260 => "ne", 0x2261 => "equiv", 0x2264 => "le", 0x2265 => "ge", 0x226A => "ll", 0x226B => "gg",
+        0x2282 => "subset", 0x2283 => "supset", 0x2286 => "subseteq", 0x2287 => "supseteq", 0x2295 => "oplus", 0x2297 => "otimes", 0x22A5 => "perp",
+        0x22C5 | 0x2219 => "cdot", 0xB7 => "cdot", 0xD7 => "times", 0xF7 => "div", 0xB1 => "pm", 0x2213 => "mp", 0xAC => "lnot", 0x2218 => "circ",
+        0x2026 => "ldots", 0x22EE => "vdots", 0x22EF => "cdots", 0x22F1 => "ddots", 0x210F => "hbar", 0x2113 => "ell", 0x211C => "Re", 0x2111 => "Im",
+        0x211D => "mathbb{R}", 0x2115 => "mathbb{N}", 0x2124 => "mathbb{Z}", 0x211A => "mathbb{Q}", 0x2102 => "mathbb{C}",
+        0x7C => "vert", 0x2016 => "Vert", 0x5C => "backslash", 0x7E => "sim", 0x5E => "hat{}",
+        _ => "",
+    }
+}
+
+fn push_maths(mut out: std.bytes.Bytes, text: str, m: Maths) {
+    let base = out.len()
+    for c in text.chars() {
+        if is_combining(c) {
+            let inside = std.bytes.Bytes.new()
+            inside.push_bytes(out.view_range(base, out.len()))
+            out.truncate(base)
+            out.push_str(accented(std.text.from_scalar(c), std.bytes.Bytes.into_str_lossy(move inside).trim()))
+            continue
+        }
+        base = out.len()
+        let code = plain_greek(c)
+        if letter_shape(code) is .Some((shape, place)) {
+            let letter = if place < 26 { 0x41 + place } else { 0x61 + place - 26 }
+            if shape.is_empty() {
+                let _ = out.push_scalar(letter)
+            } else {
+                out.push_str("\\$shape{")
+                let _ = out.push_scalar(letter)
+                out.push_byte('}')
+            }
+            continue
+        }
+        let command = math_command(code)
+        if !command.is_empty() {
+            out.push_str("\\$command ")
+            continue
+        }
+        match code {
+            0x26 => out.push_str(if m.aligned { "&" } else { "\\&" }),
+            0x7B | 0x7D | 0x5F | 0x23 | 0x24 | 0x25 => { out.push_byte('\\'); let _ = out.push_scalar(code) },
+            0x2212 => out.push_byte('-'),
+            0x2062 => out.push_str("\\cdot "),
+            0x2063 => out.push_byte(','),
+            0x2064 => out.push_byte('+'),
+            0x2061 | 0x200B => {},
+            0xA0 | 0x0A | 0x0D | 0x09 => out.push_byte(' '),
+            _ => { let _ = out.push_scalar(code) },
+        }
+    }
+}
+
+fn equation(t: Tree, mut c: Conv, id: u32, fence: str) {
+    let out = std.bytes.Bytes.new()
+    math_children(t, mut out, id, Maths { aligned: false })
+    let text = std.bytes.Bytes.into_str_lossy(move out).trim().clone()
+    if text.is_empty() { return }
+    c.html.open(fresh("math"))
+    c.html.text(std.bytes.of_str("$fence$text$fence"))
+    c.html.close()
+}
+
+pub fn equations(t: Tree, mut c: Conv, id: u32) {
+    if t.nodes[id.to_u64()].tag is .Math {
+        equation(t, mut c, id, "$")
+        return
+    }
+    display_equations(t, mut c, id)
+}
+
+fn equation_choice(t: Tree, id: u32) -> u32 {
+    let n = t.nodes[id.to_u64()].first
+    while n != NIL {
+        if t.child(n, .Math) is .Some(_) { return n }
+        n = t.nodes[n.to_u64()].next
+    }
+    NIL
+}
+
+fn display_equations(t: Tree, mut c: Conv, id: u32) {
+    if id == NIL { return }
+    let n = t.nodes[id.to_u64()].first
+    while n != NIL {
+        match t.nodes[n.to_u64()].tag {
+            .Math => equation(t, mut c, n, "$$$$"),
+            .Container | .Sdt | .SdtContent | .Hyperlink | .Other => display_equations(t, mut c, n),
+            .AlternateContent => display_equations(t, mut c, equation_choice(t, n)),
+            _ => {},
+        }
+        n = t.nodes[n.to_u64()].next
+    }
+}

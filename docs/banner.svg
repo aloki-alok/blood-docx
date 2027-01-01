@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" role="img" aria-label="blood-docx turns a Word file into clean HTML or Markdown">
+<rect width="1280" height="400" fill="#0e0e0e"/>
+<path d="M105.8 130.5a8.6 8.6 0 0 1 14.8 0l51.2 87.1a67.9 67.9 0 1 1-117.2 0z" fill="#dc1f3a"/>
+<g font-family="OpenMono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#f2f2f2">
+<text x="216" y="222" font-size="64" font-weight="700" letter-spacing="-2">blood-docx</text>
+<text x="219" y="272" font-size="24" fill="#a8a8a8">Word files to HTML and Markdown</text>
+<text font-size="20" x="812" y="118"><tspan fill="#dc1f3a">##</tspan> Payment terms</text>
+<text font-size="20" x="812" y="166">Pay within <tspan fill="#dc1f3a">**</tspan>30 days<tspan fill="#dc1f3a">**</tspan>.</text>
+<text font-size="20" x="812" y="214"><tspan fill="#dc1f3a">|</tspan> Plan  <tspan x="932" fill="#dc1f3a">|</tspan> Price <tspan x="1052" fill="#dc1f3a">|</tspan></text>
+<text font-size="20" x="812" y="244"><tspan fill="#dc1f3a">| --- <tspan x="932">| ---</tspan><tspan x="1052">|</tspan></tspan></text>
+<text font-size="20" x="812" y="274"><tspan fill="#dc1f3a">|</tspan> Team  <tspan x="932" fill="#dc1f3a">|</tspan> $20 <tspan x="1052" fill="#dc1f3a">|</tspan></text>
+<text font-size="20" x="812" y="322"><tspan fill="#dc1f3a">$</tspan>\sum_{i=1}^{n} x_{i}<tspan fill="#dc1f3a">$</tspan></text>
+</g>
+</svg>

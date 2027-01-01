@@ -1,0 +1,165 @@
+namespace blood_docx
+
+@derive(Eq)
+pub struct Attr { pub name: str, pub value: str }
+
+pub struct Elem {
+    pub tags: Vec<str>
+    pub attrs: Vec<Attr>
+    pub fresh: bool
+    pub separator: str
+}
+
+pub fn fresh(tag: str) -> Elem { Elem { tags: [tag.clone()], attrs: [], fresh: true, separator: "" } }
+
+pub fn joined(tag: str) -> Elem { Elem { tags: [tag.clone()], attrs: [], fresh: false, separator: "" } }
+
+pub fn Elem.with(move e: Elem, name: str, move value: str) -> Elem {
+    e.attrs.push(Attr { name: name.clone(), value })
+    move e
+}
+
+pub fn Elem.duplicate(e: Elem) -> Elem {
+    let tags: Vec<str> = []
+    for t in e.tags { tags.push(t.clone()) }
+    let attrs: Vec<Attr> = []
+    for a in e.attrs { attrs.push(Attr { name: a.name.clone(), value: a.value.clone() }) }
+    Elem { tags, attrs, fresh: e.fresh, separator: e.separator.clone() }
+}
+
+pub struct Html {
+    pub out: std.bytes.Bytes
+    pub muted: u64
+    pub raw: bool
+    pub quote_text: bool
+    priv written: Vec<Elem>
+    priv wanted: Vec<Elem>
+    priv flushed: u64
+    priv void_end: u64
+    priv void: Option<Elem>
+}
+
+pub fn Html.new(capacity: u64) -> Html {
+    Html { out: std.bytes.Bytes.with_capacity(capacity), muted: 0, raw: false, quote_text: false, written: [], wanted: [], flushed: 0, void_end: 0, void: .None }
+}
+
+priv fn same_attrs(a: Vec<Attr>, b: Vec<Attr>) -> bool {
+    if a.len() != b.len() { return false }
+    for x in a {
+        let found = false
+        for y in b { if x.name == y.name && x.value == y.value { found = true } }
+        if !found { return false }
+    }
+    true
+}
+
+priv fn is_void(tag: str) -> bool { tag == "br" || tag == "hr" || tag == "img" || tag == "input" }
+
+priv fn write_tag(mut out: std.bytes.Bytes, e: Elem, close: str) {
+    out.push_byte('<')
+    out.push_str(e.tags[0])
+    for a in e.attrs {
+        out.push_byte(' ')
+        out.push_str(a.name)
+        out.push_str("=\"")
+        push_escaped(mut out, a.value, true)
+        out.push_byte('"')
+    }
+    out.push_str(close)
+}
+
+priv fn close_to(mut h: Html, depth: u64) {
+    while h.written.len() > depth {
+        h.out.push_str("</")
+        h.out.push_str(h.written[h.written.len() - 1].tags[0])
+        h.out.push_byte('>')
+        h.written.truncate(h.written.len() - 1)
+    }
+}
+
+priv fn flush(mut h: Html, upto: u64) {
+    while h.flushed < upto {
+        let at = h.flushed
+        let merges = h.written.len() > at && !h.wanted[at].fresh
+            && h.wanted[at].tags.contains(h.written[at].tags[0])
+            && same_attrs(h.wanted[at].attrs, h.written[at].attrs)
+        if merges {
+            if !h.wanted[at].separator.is_empty() {
+                close_to(mut h, at + 1)
+                let separator = h.wanted[at].separator.clone()
+                push_escaped(mut h.out, separator, h.quote_text)
+            }
+        } else {
+            close_to(mut h, at)
+            write_tag(mut h.out, h.wanted[at], ">")
+            let opened = h.wanted[at].duplicate()
+            h.written.push(move opened)
+        }
+        h.flushed = at + 1
+    }
+}
+
+pub fn Html.open(mut h: Html, move e: Elem) {
+    if h.muted > 0 || h.raw { return }
+    h.wanted.push(move e)
+}
+
+priv fn repeats_void(h: Html, e: Elem) -> bool {
+    if e.fresh || h.void_end != h.out.len() { return false }
+    if h.void is .Some(last) { e.tags.contains(last.tags[0]) && same_attrs(e.attrs, last.attrs) } else { false }
+}
+
+priv fn write_void(mut h: Html, at: u64) {
+    if repeats_void(h, h.wanted[at]) { return }
+    write_tag(mut h.out, h.wanted[at], " />")
+    h.void = .Some(h.wanted[at].duplicate())
+    h.void_end = h.out.len()
+}
+
+pub fn Html.close(mut h: Html) {
+    if h.muted > 0 || h.raw { return }
+    let at = h.wanted.len() - 1
+    if h.flushed == h.wanted.len() {
+        h.flushed = at
+    } else if is_void(h.wanted[at].tags[0]) {
+        flush(mut h, at)
+        close_to(mut h, at)
+        write_void(mut h, at)
+    }
+    h.wanted.truncate(at)
+}
+
+pub fn Html.force(mut h: Html) {
+    if h.muted > 0 || h.raw { return }
+    let depth = h.wanted.len()
+    flush(mut h, depth)
+    close_to(mut h, depth)
+}
+
+pub fn Html.text(mut h: Html, raw: [u8]) {
+    if h.muted > 0 || raw.len() == 0 { return }
+    if h.raw {
+        h.out.push_bytes(raw)
+        return
+    }
+    h.force()
+    push_escaped(mut h.out, raw, h.quote_text)
+}
+
+pub fn Html.finish(mut h: Html) { close_to(mut h, 0) }
+
+pub fn push_escaped(mut out: std.bytes.Bytes, raw: [u8], quotes: bool) {
+    let from: u64 = 0
+    let at: u64 = 0
+    let n = raw.len()
+    while at < n {
+        let b = raw[at]
+        if b == '&' || b == '<' || b == '>' || (quotes && b == '"') {
+            out.push_bytes(raw[from..at])
+            out.push_str(if b == '&' { "&amp;" } else if b == '<' { "&lt;" } else if b == '>' { "&gt;" } else { "&quot;" })
+            from = at + 1
+        }
+        at += 1
+    }
+    out.push_bytes(raw[from..n])
+}

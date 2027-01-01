@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 170" role="img" aria-label="Time to convert 1,789 Word files: blood-docx 0.46 seconds, mammoth 7 seconds" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+<style>.ink{fill:#1f1f1d}.soft{fill:#6b6a66}.accent{fill:#dc1f3a}.rest{fill:#b9b7b0}@media (prefers-color-scheme:dark){.ink{fill:#f2f1ed}.soft{fill:#a3a19a}.accent{fill:#e8415a}.rest{fill:#5d5c58}}</style>
+<text class="ink" x="0" y="20" font-size="18" font-weight="600">Time to convert 1,789 Word files</text>
+<text class="soft" x="0" y="42" font-size="14">Node.js 26 on an Apple M5, lower is better</text>
+<text class="ink" x="0" y="87" font-size="16">blood-docx</text>
+<path class="accent" d="M110 66h32.8a4 4 0 0 1 4 4v22a4 4 0 0 1-4 4h-32.8z"/>
+<text class="ink" x="156.8" y="87" font-size="16" font-weight="600">0.46 s</text>
+<text class="ink" x="0" y="133" font-size="16">mammoth</text>
+<path class="rest" d="M110 112h556.0a4 4 0 0 1 4 4v22a4 4 0 0 1-4 4h-556.0z"/>
+<text class="ink" x="680.0" y="133" font-size="16" font-weight="600">7.00 s</text>
+</svg>

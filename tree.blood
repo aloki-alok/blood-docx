@@ -1,0 +1,419 @@
+namespace blood_docx
+
+@derive(Eq, Copy, Show)
+pub enum Ns { None, W, R, Wp, A, Pic, Types, Rels, Mc, V, OfficeWord, Wordml, M, Xml, Unknown }
+
+@derive(Eq, Copy, Show)
+pub enum Tag {
+    Text, Other, Ignored, Container
+    P, R, T, PPr, RPr, Tab, NoBreakHyphen, SoftHyphen, Sym, Hyperlink, FldChar, InstrText
+    Tbl, Tr, Tc, TblPr, TrPr, TcPr, FootnoteReference, EndnoteReference, CommentReference
+    Br, BookmarkStart, AlternateContent, Fallback, Sdt, SdtPr, SdtContent, Checkbox, Checked
+    Pict, Drawing, ImageData, Del, Body, PStyle, RStyle, TblStyle, NumPr, Ilvl, NumId
+    VertAlign, B, U, I, Strike, Dstrike, Caps, SmallCaps, Highlight, TblHeader, GridSpan, VMerge
+    DocPr, HlinkClick, Graphic, GraphicData, PicPic, BlipFill, Blip, FfData, CheckBox, CheckedW, Default
+    AbstractNum, Num, Lvl, NumFmt, NumStyleLink, AbstractNumId, Style, Name
+    Footnote, Endnote, Comment, Relationship, TypeDefault, TypeOverride
+    Math, MathBlock, MathPart, MathText
+}
+
+pub fn Tag.in_maths(tag: Tag) -> bool { tag is .Math || tag is .MathBlock || tag is .MathPart || tag is .MathText }
+
+pub const NIL: u32 = 0xFFFF_FFFF
+
+@derive(Copy)
+pub struct Node {
+    pub tag: Tag
+    pub kind: xml.TokenKind
+    pub first: u32
+    pub last: u32
+    pub next: u32
+    start: u32
+    end: u32
+    name_start: u32
+    name_end: u32
+    prefix_end: u32
+    local_start: u32
+    body_start: u32
+    body_end: u32
+    attr_count: u32
+}
+
+pub fn Node.token(n: Node) -> xml.Token {
+    xml.Token {
+        kind: n.kind, start: n.start.to_u64(), end: n.end.to_u64(), name_start: n.name_start.to_u64(), name_end: n.name_end.to_u64(),
+        prefix_end: n.prefix_end.to_u64(), local_start: n.local_start.to_u64(), body_start: n.body_start.to_u64(),
+        body_end: n.body_end.to_u64(), attr_count: n.attr_count.to_u64(),
+    }
+}
+
+pub struct Binding { pub prefix: str, pub ns: Ns, pub uri: str, pub depth: u64, pub live: bool }
+
+pub struct Tree {
+    pub scan: xml.Scanner
+    pub nodes: Vec<Node>
+    pub bindings: Vec<Binding>
+    pub depth: u64
+    priv opened: Vec<xml.Token>
+    priv boxes: Vec<u64>
+    priv known: Vec<Known>
+    priv scope: u64
+    priv shadows: u64
+}
+
+@derive(Copy)
+priv struct Known { scope: u64, start: u64, end: u64, tag: Tag }
+
+const KNOWN_SLOTS: u64 = 128
+
+priv fn namespace_of(uri: str) -> Ns {
+    match uri {
+        "http://schemas.openxmlformats.org/wordprocessingml/2006/main" | "http://purl.oclc.org/ooxml/wordprocessingml/main" => .W,
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships" | "http://purl.oclc.org/ooxml/officeDocument/relationships" => .R,
+        "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" | "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing" => .Wp,
+        "http://schemas.openxmlformats.org/drawingml/2006/main" | "http://purl.oclc.org/ooxml/drawingml/main" => .A,
+        "http://schemas.openxmlformats.org/drawingml/2006/picture" | "http://purl.oclc.org/ooxml/drawingml/picture" => .Pic,
+        "http://schemas.openxmlformats.org/package/2006/content-types" => .Types,
+        "http://schemas.openxmlformats.org/package/2006/relationships" => .Rels,
+        "http://schemas.openxmlformats.org/markup-compatibility/2006" => .Mc,
+        "urn:schemas-microsoft-com:vml" => .V,
+        "urn:schemas-microsoft-com:office:word" => .OfficeWord,
+        "http://schemas.microsoft.com/office/word/2010/wordml" => .Wordml,
+        "http://schemas.openxmlformats.org/officeDocument/2006/math" | "http://purl.oclc.org/ooxml/officeDocument/math" => .M,
+        _ => .Unknown,
+    }
+}
+
+priv fn prefix_of(ns: Ns) -> str {
+    match ns {
+        .W => "w:",
+        .R => "r:",
+        .Wp => "wp:",
+        .A => "a:",
+        .Pic => "pic:",
+        .Types => "content-types:",
+        .Rels => "relationships:",
+        .Mc => "mc:",
+        .V => "v:",
+        .OfficeWord => "office-word:",
+        .Wordml => "wordml:",
+        _ => "",
+    }
+}
+
+priv fn word_tag(local: str) -> Tag {
+    match local {
+        "p" => .P, "r" => .R, "t" => .T, "pPr" => .PPr, "rPr" => .RPr, "tab" => .Tab,
+        "noBreakHyphen" => .NoBreakHyphen, "softHyphen" => .SoftHyphen, "sym" => .Sym,
+        "hyperlink" => .Hyperlink, "fldChar" => .FldChar, "instrText" => .InstrText,
+        "tbl" => .Tbl, "tr" => .Tr, "tc" => .Tc, "tblPr" => .TblPr, "trPr" => .TrPr, "tcPr" => .TcPr,
+        "footnoteReference" => .FootnoteReference, "endnoteReference" => .EndnoteReference,
+        "commentReference" => .CommentReference, "br" => .Br, "bookmarkStart" => .BookmarkStart,
+        "sdt" => .Sdt, "sdtPr" => .SdtPr, "sdtContent" => .SdtContent, "pict" => .Pict,
+        "customXml" | "ins" | "moveFromRangeEnd" | "moveFromRangeStart" | "moveTo" | "moveToRangeEnd"
+            | "moveToRangeStart" | "object" | "smartTag" | "drawing" | "txbxContent" => .Container,
+        "annotationRef" | "bookmarkEnd" | "sectPr" | "proofErr" | "lastRenderedPageBreak"
+            | "commentRangeStart" | "commentRangeEnd" | "footnoteRef" | "endnoteRef" | "moveFrom" | "tblGrid" => .Ignored,
+        "del" => .Del, "body" => .Body, "pStyle" => .PStyle, "rStyle" => .RStyle, "tblStyle" => .TblStyle,
+        "numPr" => .NumPr, "ilvl" => .Ilvl, "numId" => .NumId, "vertAlign" => .VertAlign,
+        "b" => .B, "u" => .U, "i" => .I, "strike" => .Strike, "dstrike" => .Dstrike, "caps" => .Caps, "smallCaps" => .SmallCaps,
+        "highlight" => .Highlight, "tblHeader" => .TblHeader, "gridSpan" => .GridSpan, "vMerge" => .VMerge,
+        "ffData" => .FfData, "checkBox" => .CheckBox, "checked" => .CheckedW, "default" => .Default,
+        "abstractNum" => .AbstractNum, "num" => .Num, "lvl" => .Lvl, "numFmt" => .NumFmt,
+        "numStyleLink" => .NumStyleLink, "abstractNumId" => .AbstractNumId, "style" => .Style, "name" => .Name,
+        "footnote" => .Footnote, "endnote" => .Endnote, "comment" => .Comment,
+        _ => .Other,
+    }
+}
+
+priv fn tag_of(ns: Ns, local: str) -> Tag {
+    match ns {
+        .W => word_tag(local),
+        .Mc => match local { "AlternateContent" => .AlternateContent, "Fallback" => .Fallback, _ => .Other },
+        .V => match local {
+            "roundrect" | "shape" | "textbox" | "group" | "rect" => .Container,
+            "imagedata" => .ImageData,
+            "shadow" | "shapetype" => .Ignored,
+            _ => .Other,
+        },
+        .Wp => match local { "inline" | "anchor" => .Drawing, "docPr" => .DocPr, _ => .Other },
+        .A => match local {
+            "graphic" => .Graphic, "graphicData" => .GraphicData, "blip" => .Blip, "hlinkClick" => .HlinkClick,
+            _ => .Other,
+        },
+        .Pic => match local { "pic" => .PicPic, "blipFill" => .BlipFill, _ => .Other },
+        .OfficeWord => if local == "wrap" { .Ignored } else { .Other },
+        .Wordml => match local { "checkbox" => .Checkbox, "checked" => .Checked, _ => .Other },
+        .M => match local { "oMath" => .Math, "oMathPara" => .MathBlock, "t" => .MathText, _ => .MathPart },
+        .Rels => if local == "Relationship" { .Relationship } else { .Other },
+        .Types => match local { "Default" => .TypeDefault, "Override" => .TypeOverride, _ => .Other },
+        _ => .Other,
+    }
+}
+
+pub fn Tree.open(raw: [u8]) -> Tree {
+    let opts = xml.Options { max_token_bytes: raw.len() + 64, max_buffer_bytes: raw.len() + 64 }
+    let scan = xml.Scanner.with_options(opts)
+    scan.push(if raw.len() >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF { raw[3..raw.len()] } else { raw })
+    scan.finish()
+    Tree { scan: move scan, nodes: [], bindings: [], depth: 0, opened: [], boxes: [], known: Vec.filled(KNOWN_SLOTS, Known { scope: 0, start: 0, end: 0, tag: .Other }), scope: 1, shadows: 0 }
+}
+
+priv fn resolve(t: Tree, prefix: [u8], live_only: bool) -> Ns {
+    let i = t.bindings.len()
+    while i > 0 {
+        i -= 1
+        if (t.bindings[i].live || !live_only) && std.bytes.eq(prefix, t.bindings[i].prefix) { return t.bindings[i].ns }
+    }
+    if prefix.len() == 0 { .None } else { .Unknown }
+}
+
+pub const MAX_NAMESPACES: u64 = 1_000
+
+priv fn declare(mut t: Tree, move prefix: str, ns: Ns, move uri: str) fails { xml.Error } {
+    if t.bindings.len() == MAX_NAMESPACES { fail xml.Error.TooManyAttributes { at: t.scan.offset(), cap: MAX_NAMESPACES } }
+    let shadows = prefix.is_empty()
+    let i = t.bindings.len()
+    while i > 0 {
+        i -= 1
+        if !t.bindings[i].live || t.bindings[i].prefix != prefix { continue }
+        if t.bindings[i].ns == ns && t.bindings[i].uri == uri { return }
+        shadows = true
+        break
+    }
+    if shadows { t.shadows += 1 }
+    t.bindings.push(Binding { prefix, ns, uri, depth: if shadows { t.depth } else { 0 }, live: true })
+    t.scope += 1
+}
+
+priv fn bind(mut t: Tree, token: xml.Token) fails { xml.Error } {
+    if token.body_end - token.body_start < 8 { return }
+    let body = t.scan.buffer()[token.body_start..token.body_end]
+    if std.bytes.find(body, 0, body.len(), "xmlns") == body.len() { return }
+    let attrs = token.attrs(t.scan.buffer())
+    loop {
+        let .Some(a) = attrs.next(t.scan.buffer()) else { break }
+        let named = std.bytes.eq(a.prefix(t.scan.buffer()), "xmlns")
+        if named || (a.prefix(t.scan.buffer()).len() == 0 && std.bytes.eq(a.local(t.scan.buffer()), "xmlns")) {
+            let uri = a.value(t.scan.buffer())
+            let bound = if named { short_text(a.local(t.scan.buffer())) } else { "" }
+            let ns = if uri.is_empty() { Ns.None } else { namespace_of(uri) }
+            declare(mut t, move bound, ns, move uri)?
+        }
+    }
+}
+
+priv fn end_shadows(mut t: Tree) {
+    for i in 0..t.bindings.len() {
+        if !t.bindings[i].live || t.bindings[i].depth != t.depth { continue }
+        t.bindings[i].live = false
+        t.shadows -= 1
+        t.scope += 1
+    }
+}
+
+priv fn leave(mut t: Tree) {
+    t.opened.truncate(t.opened.len() - 1)
+    if t.boxes.len() > 0 && t.boxes[t.boxes.len() - 1] == t.depth { t.boxes.truncate(t.boxes.len() - 1) }
+    if t.shadows > 0 { end_shadows(mut t) }
+    t.depth -= 1
+}
+
+priv fn leave_by(mut t: Tree, end: xml.Token) fails { xml.Error } {
+    let buf = t.scan.buffer()
+    let same = t.opened.len() > 0 && {
+        let start = t.opened[t.opened.len() - 1]
+        std.bytes.eq(start.local(buf), end.local(buf)) && std.bytes.eq(start.prefix(buf), end.prefix(buf))
+    }
+    if !same { fail xml.Error.Malformed { at: end.body_start, fault: .BadMarkup } }
+    leave(mut t)
+}
+
+pub const MAX_DEPTH: u64 = 256
+pub const MAX_NESTED_BOXES: u64 = 50
+
+pub fn short_text(raw: [u8]) -> str { std.bytes.to_str(raw) ?? std.text.from_utf8_lossy(raw) }
+
+priv fn holds_properties(tag: Tag) -> bool {
+    match tag {
+        .RPr | .PPr | .TblPr | .TrPr | .TcPr | .Lvl | .Style | .AbstractNum => true,
+        _ => false,
+    }
+}
+
+priv fn attr_text(a: xml.Attribute, buf: [u8]) -> str {
+    let raw = a.raw_value(buf)
+    for b in raw { if b == '&' || b < ' ' { return a.value(buf) } }
+    short_text(raw)
+}
+
+priv fn name_slot(name: [u8]) -> u64 {
+    let n = name.len()
+    if n == 0 { return 0 }
+    let mixed = name[n / 2].to_u32() * 7 + name[n - 1].to_u32() * 31 + (n & 0xFF).to_u32() * 13
+    (mixed & 127).to_u64()
+}
+
+priv fn enter(mut t: Tree, token: xml.Token) -> Tag fails { xml.Error } {
+    let tag = enter_any(mut t, token)?
+    if tag is .Pict || tag is .Sdt {
+        if t.boxes.len() == MAX_NESTED_BOXES { fail xml.Error.TooLarge { at: token.body_start, cap: MAX_NESTED_BOXES } }
+        t.boxes.push(t.depth)
+    }
+    tag
+}
+
+priv fn enter_any(mut t: Tree, token: xml.Token) -> Tag fails { xml.Error } {
+    t.depth += 1
+    if t.depth > MAX_DEPTH { fail xml.Error.TooLarge { at: token.body_start, cap: MAX_DEPTH } }
+    t.opened.push(token)
+    bind(mut t, token)?
+    let buf = t.scan.buffer()
+    let start = token.name_start
+    let end = token.name_end
+    let slot = name_slot(buf[start..end])
+    let hit = t.known[slot]
+    if hit.scope == t.scope && std.bytes.eq(buf[hit.start..hit.end], buf[start..end]) { return hit.tag }
+    let ns = resolve(t, token.prefix(buf), true)
+    let tag = tag_of(ns, std.text.from_utf8_lossy(token.local(buf)))
+    t.known[slot] = Known { scope: t.scope, start, end, tag }
+    tag
+}
+
+priv fn append(mut t: Tree, parent: u32, tag: Tag, token: xml.Token) -> u32 {
+    let id = t.nodes.len().to_u32()
+    t.nodes.push(Node {
+        tag, kind: token.kind, first: NIL, last: NIL, next: NIL, start: token.start.to_u32(), end: token.end.to_u32(),
+        name_start: token.name_start.to_u32(), name_end: token.name_end.to_u32(), prefix_end: token.prefix_end.to_u32(),
+        local_start: token.local_start.to_u32(), body_start: token.body_start.to_u32(), body_end: token.body_end.to_u32(),
+        attr_count: token.attr_count.to_u32(),
+    })
+    if parent != NIL {
+        let p = parent.to_u64()
+        if t.nodes[p].first == NIL {
+            t.nodes[p].first = id
+        } else {
+            let last = t.nodes[p].last.to_u64()
+            t.nodes[last].next = id
+        }
+        t.nodes[p].last = id
+    }
+    id
+}
+
+pub fn Tree.fill(mut t: Tree, root: u32) fails { xml.Error } {
+    let open: Vec<u32> = [root]
+    while open.len() > 0 {
+        let parent = open[open.len() - 1]
+        match t.scan.next()? {
+            .Token { token } => match token.kind {
+                .StartTag => {
+                    let tag = enter(mut t, token)?
+                    let unread = parent == NIL || (tag is .Other && holds_properties(t.nodes[parent.to_u64()].tag))
+                    open.push(if unread { NIL } else { append(mut t, parent, tag, token) })
+                },
+                .EmptyTag => {
+                    let tag = enter(mut t, token)?
+                    let unread = parent == NIL || (tag is .Other && holds_properties(t.nodes[parent.to_u64()].tag))
+                    if !unread { let _ = append(mut t, parent, tag, token) }
+                    leave(mut t)
+                },
+                .EndTag => {
+                    leave_by(mut t, token)?
+                    open.truncate(open.len() - 1)
+                },
+                .Text => {
+                    if parent == NIL { continue }
+                    let tag = t.nodes[parent.to_u64()].tag
+                    if tag is .T || tag is .InstrText || tag is .MathText { let _ = append(mut t, parent, .Text, token) }
+                },
+                _ => {},
+            },
+            .NeedMore | .Eof => { fail xml.Error.Truncated { at: t.scan.buffer().len() } },
+        }
+    }
+}
+
+pub fn Tree.step(mut t: Tree) -> Option<u32> fails { xml.Error } {
+    loop {
+        match t.scan.next()? {
+            .Token { token } => match token.kind {
+                .StartTag | .EmptyTag => {
+                    let tag = enter(mut t, token)?
+                    return .Some(append(mut t, NIL, tag, token))
+                },
+                .EndTag => { leave_by(mut t, token)?; return .None },
+                _ => {},
+            },
+            .NeedMore | .Eof => {
+                if t.opened.len() > 0 { fail xml.Error.Truncated { at: t.scan.buffer().len() } }
+                return .None
+            },
+        }
+    }
+}
+
+pub fn Tree.enter_root(mut t: Tree) -> bool fails { xml.Error } {
+    let .Some(root) = t.step()? else { return false }
+    if t.nodes[root.to_u64()].kind is .EmptyTag {
+        leave(mut t)
+        return false
+    }
+    true
+}
+
+pub fn Tree.complete(mut t: Tree, id: u32) fails { xml.Error } {
+    if t.nodes[id.to_u64()].kind is .EmptyTag { leave(mut t) } else { t.fill(id)? }
+}
+
+pub fn Tree.child(t: Tree, id: u32, tag: Tag) -> Option<u32> {
+    if id == NIL { return .None }
+    let c = t.nodes[id.to_u64()].first
+    while c != NIL {
+        if t.nodes[c.to_u64()].tag == tag { return .Some(c) }
+        c = t.nodes[c.to_u64()].next
+    }
+    .None
+}
+
+pub fn Tree.child_or_nil(t: Tree, id: u32, tag: Tag) -> u32 { t.child(id, tag) ?? NIL }
+
+pub fn Tree.attr(t: Tree, id: u32, ns: Ns, name: str) -> Option<str> {
+    if id == NIL { return .None }
+    let buf = t.scan.buffer()
+    let attrs = t.nodes[id.to_u64()].token().attrs(buf)
+    loop {
+        let .Some(a) = attrs.next(buf) else { return .None }
+        if a.named(buf, name) && resolve_attr(t, a.prefix(buf)) == ns { return .Some(attr_text(a, buf)) }
+    }
+    .None
+}
+
+priv fn resolve_attr(t: Tree, prefix: [u8]) -> Ns { if prefix.len() == 0 { .None } else { resolve(t, prefix, false) } }
+
+pub fn Tree.val(t: Tree, id: u32) -> Option<str> { t.attr(id, .W, "val") }
+
+pub fn Tree.local(t: Tree, id: u32) -> str { std.text.from_utf8_lossy(t.nodes[id.to_u64()].token().local(t.scan.buffer())) }
+
+pub fn Tree.full_name(t: Tree, id: u32) -> str {
+    let buf = t.scan.buffer()
+    let token = t.nodes[id.to_u64()].token()
+    let local = std.text.from_utf8_lossy(token.local(buf))
+    let prefix = token.prefix(buf)
+    let ns = resolve(t, prefix, false)
+    if ns is .Unknown || ns is .M {
+        let i = t.bindings.len()
+        while i > 0 {
+            i -= 1
+            if std.bytes.eq(prefix, t.bindings[i].prefix) { return "{${t.bindings[i].uri}}$local" }
+        }
+    }
+    "${prefix_of(ns)}$local"
+}
+
+pub fn Tree.recycle(mut t: Tree) {
+    t.nodes.clear()
+    let keep = t.bindings.len()
+    while keep > 0 && !t.bindings[keep - 1].live { keep -= 1 }
+    t.bindings.truncate(keep)
+}

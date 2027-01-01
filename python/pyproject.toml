@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "blood-docx"
+version = "0.1.0"
+description = "Word .docx to Markdown and HTML, fast. Same Markdown layout as markitdown, same HTML as mammoth, equations as LaTeX."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE", "licenses/*"]
+authors = [{ name = "Alok Ranjan" }]
+keywords = ["docx", "word", "markdown", "html", "mammoth", "markitdown", "latex", "llm", "rag"]
+dependencies = ["wasmtime>=45; sys_platform == 'win32'"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Programming Language :: Python :: 3",
+    "Topic :: Text Processing :: Markup :: Markdown",
+    "Topic :: Text Processing :: Markup :: HTML",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://aloki-alok.github.io/blood-docx/"
+Source = "https://github.com/aloki-alok/blood-docx"
+Changelog = "https://github.com/aloki-alok/blood-docx/blob/main/CHANGELOG.md"
+
+[project.scripts]
+blood-docx = "blood_docx.__main__:main"
+
+[project.optional-dependencies]
+wasm = ["wasmtime>=45"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/blood_docx"]
+
+[tool.hatch.build.targets.wheel.hooks.custom]
+path = "hatch_build.py"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+lint.select = ["E", "F", "B", "I", "UP", "RUF006"]
+lint.ignore = ["E501"]

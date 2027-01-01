@@ -1,0 +1,167 @@
+namespace blood_docx
+
+pub struct StyleDef { pub name: Option<str>, pub num_id: Option<str> }
+
+pub struct Styles {
+    pub paragraph: Map<str, StyleDef>
+    pub run: Map<str, StyleDef>
+    pub table: Map<str, StyleDef>
+    pub numbering: Map<str, StyleDef>
+}
+
+@derive(Copy, Eq, Show)
+pub struct Level { pub ordered: bool, pub level: u64 }
+
+pub struct Numbering {
+    pub nums: Map<str, str>
+    pub levels: Map<str, Level>
+    pub links: Map<str, str>
+    pub known: Set<str>
+    pub by_style: Map<str, Level>
+}
+
+pub struct Relations { pub targets: Map<str, str>, pub by_type: Vec<(str, str)> }
+
+pub struct ContentTypes { pub overrides: Map<str, str>, pub defaults: Map<str, str> }
+
+pub fn read_styles(raw: [u8]) -> Styles fails { xml.Error } {
+    let out = Styles { paragraph: Map.new(), run: Map.new(), table: Map.new(), numbering: Map.new() }
+    if raw.len() == 0 { return move out }
+    let t = Tree.open(raw)
+    if !t.enter_root()? { return move out }
+    loop {
+        let .Some(id) = t.step()? else { break }
+        t.complete(id)?
+        if t.nodes[id.to_u64()].tag is .Style {
+            let kind = t.attr(id, .W, "type") ?? ""
+            let style_id = t.attr(id, .W, "styleId") ?? "undefined"
+            let name = t.val(t.child_or_nil(id, .Name))
+            let num_id = t.val(t.child_or_nil(t.child_or_nil(t.child_or_nil(id, .PPr), .NumPr), .NumId))
+            let def = StyleDef { name, num_id }
+            match kind {
+                "paragraph" => { if !out.paragraph.contains(style_id) { out.paragraph.insert(style_id, move def) } },
+                "character" => { if !out.run.contains(style_id) { out.run.insert(style_id, move def) } },
+                "table" => { if !out.table.contains(style_id) { out.table.insert(style_id, move def) } },
+                "numbering" => { if !out.numbering.contains(style_id) { out.numbering.insert(style_id, move def) } },
+                _ => {},
+            }
+        }
+        t.recycle()
+    }
+    move out
+}
+
+pub fn read_numbering(raw: [u8]) -> Numbering fails { xml.Error } {
+    let out = Numbering { nums: Map.new(), levels: Map.new(), links: Map.new(), known: Set.new(), by_style: Map.new() }
+    if raw.len() == 0 { return move out }
+    let t = Tree.open(raw)
+    if !t.enter_root()? { return move out }
+    loop {
+        let .Some(id) = t.step()? else { break }
+        t.complete(id)?
+        match t.nodes[id.to_u64()].tag {
+            .AbstractNum => read_abstract(t, id, mut out),
+            .Num => {
+                let num_id = t.attr(id, .W, "numId") ?? "undefined"
+                out.nums.insert(num_id, t.val(t.child_or_nil(id, .AbstractNumId)) ?? "undefined")
+            },
+            _ => {},
+        }
+        t.recycle()
+    }
+    move out
+}
+
+fn read_abstract(t: Tree, id: u32, mut out: Numbering) {
+    let key = t.attr(id, .W, "abstractNumId") ?? "undefined"
+    let _ = out.known.insert(key.clone())
+    if t.val(t.child_or_nil(id, .NumStyleLink)) is .Some(link) { out.links.insert(key.clone(), link) }
+    let unnumbered: Option<Level> = .None
+    let c = t.nodes[id.to_u64()].first
+    while c != NIL {
+        if t.nodes[c.to_u64()].tag is .Lvl {
+            let ordered = (t.val(t.child_or_nil(c, .NumFmt)) ?? "") != "bullet"
+            let index = t.attr(c, .W, "ilvl")
+            let level = Level { ordered, level: small_number(index ?? "0", 99) }
+            if index is .Some(i) { out.levels.insert("$key/$i", level) } else { unnumbered = .Some(level) }
+            if t.val(t.child_or_nil(c, .PStyle)) is .Some(style) { out.by_style.insert(style, level) }
+        }
+        c = t.nodes[c.to_u64()].next
+    }
+    if unnumbered is .Some(level) { if !out.levels.contains("$key/0") { out.levels.insert("$key/0", level) } }
+}
+
+pub fn Numbering.find(n: Numbering, styles: Styles, num_id: str, level: str) -> Option<Level> {
+    let current = num_id.clone()
+    let hops: u64 = 0
+    while hops < 64 {
+        let .Some(key) = n.nums.get_cloned(current) else { return .None }
+        if !n.known.contains(key) { return .None }
+        let .Some(link) = n.links.get_cloned(key) else { return n.levels.lookup("$key/$level") }
+        let .Some(style) = styles.numbering.get_view(link) else { return .None }
+        let .Some(next) = style.num_id.clone() else { return .None }
+        current = next
+        hops += 1
+    }
+    .None
+}
+
+pub fn read_relations(raw: [u8]) -> Relations fails { xml.Error } {
+    let out = Relations { targets: Map.new(), by_type: [] }
+    if raw.len() == 0 { return move out }
+    let t = Tree.open(raw)
+    if !t.enter_root()? { return move out }
+    loop {
+        let .Some(id) = t.step()? else { break }
+        t.complete(id)?
+        if t.nodes[id.to_u64()].tag is .Relationship {
+            let target = t.attr(id, .None, "Target") ?? ""
+            out.by_type.push((t.attr(id, .None, "Type") ?? "", target.clone()))
+            out.targets.insert(t.attr(id, .None, "Id") ?? "", target)
+        }
+        t.recycle()
+    }
+    move out
+}
+
+pub fn read_types(raw: [u8]) -> ContentTypes fails { xml.Error } {
+    let out = ContentTypes { overrides: Map.new(), defaults: Map.new() }
+    if raw.len() == 0 { return move out }
+    let t = Tree.open(raw)
+    if !t.enter_root()? { return move out }
+    loop {
+        let .Some(id) = t.step()? else { break }
+        t.complete(id)?
+        let kind = t.attr(id, .None, "ContentType") ?? ""
+        match t.nodes[id.to_u64()].tag {
+            .TypeDefault => out.defaults.insert(t.attr(id, .None, "Extension") ?? "", kind),
+            .TypeOverride => {
+                let name = t.attr(id, .None, "PartName") ?? ""
+                out.overrides.insert(if name.starts_with("/") { name[1..name.len()].clone() } else { name }, kind)
+            },
+            _ => {},
+        }
+        t.recycle()
+    }
+    move out
+}
+
+pub fn ContentTypes.find(c: ContentTypes, path: str) -> Option<str> {
+    if c.overrides.get_cloned(path) is .Some(kind) { if !kind.is_empty() { return .Some(kind) } }
+    let pieces = path.split(".")
+    let ext = pieces[pieces.len() - 1].clone()
+    if c.defaults.get_cloned(ext) is .Some(kind) { return .Some(kind) }
+    match std.text.lower(ext) {
+        "png" => .Some("image/png"),
+        "gif" => .Some("image/gif"),
+        "jpeg" | "jpg" => .Some("image/jpeg"),
+        "tif" | "tiff" => .Some("image/tiff"),
+        "bmp" => .Some("image/bmp"),
+        _ => .None,
+    }
+}
+
+pub fn small_number(text: str, otherwise: u64) -> u64 {
+    let n = std.num.parse_u64(text) ?? otherwise
+    if n > 1_000_000 { otherwise } else { n }
+}

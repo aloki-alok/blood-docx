@@ -1,0 +1,890 @@
+namespace blood_docx
+
+@derive(Eq)
+pub struct Message { pub failed: bool, pub text: str }
+
+pub struct Env {
+    pub archive: zip.Archive
+    pub styles: Styles
+    pub numbering: Numbering
+    pub types: ContentTypes
+    pub rules: Vec<Rule>
+    pub id_prefix: str
+    pub keep_empty: bool
+    pub hand_over_pictures: bool
+    pub markdown: bool
+    pub failed_pictures: Vec<u64>
+    pub limits: zip.Options
+}
+
+@derive(Eq, Copy, Show)
+enum FieldKind { Begin, Link, Anchor, Checkbox, Unknown }
+
+struct Field { kind: FieldKind, target: str, checked: bool }
+
+pub struct Picture { pub path: str, pub kind: str, pub alt: str, pub linked: bool }
+
+struct Aside { node: u32, fields: Vec<Field>, instruction: str, deleted: Vec<u32> }
+
+pub struct NoteRef { pub end: bool, pub id: str }
+
+pub struct Conv {
+    pub html: Html
+    pub read_log: Vec<Message>
+    pub conv_log: Vec<Message>
+    pub late_log: Vec<Message>
+    pub pictures: Vec<Picture>
+    pub reading: bool
+    pub note_refs: Vec<NoteRef>
+    pub comment_refs: Vec<str>
+    note_count: u64
+    comment_count: u64
+    pub initials: Map<str, str>
+    pub deleted: Vec<u32>
+    fields: Vec<Field>
+    instruction: str
+    extras: Vec<Vec<Aside>>
+    header: bool
+    pending: Vec<bool>
+    skimming: u64
+    paragraph_rules: Map<str, u64>
+    run_rules: Map<str, u64>
+}
+
+pub fn Conv.new(capacity: u64) -> Conv {
+    Conv {
+        html: Html.new(capacity), read_log: [], conv_log: [], late_log: [], pictures: [], reading: true, note_refs: [], comment_refs: [], note_count: 0, comment_count: 0,
+        initials: Map.new(), deleted: [], fields: [], instruction: "", extras: [], header: false,
+        pending: [], skimming: 0, paragraph_rules: Map.new(), run_rules: Map.new(),
+    }
+}
+
+pub fn Conv.start_story(mut c: Conv) {
+    c.fields.clear()
+    c.instruction = ""
+    c.deleted.clear()
+}
+
+fn Conv.warn_read(mut c: Conv, move text: str) { if c.reading { c.read_log.push(Message { failed: false, text }) } }
+
+fn Conv.warn(mut c: Conv, move text: str) { if c.html.muted == 0 { c.conv_log.push(Message { failed: false, text }) } }
+
+struct Scope { opened: u64, muted: bool }
+
+fn enter_path(mut c: Conv, rule: Rule) -> Scope {
+    if rule.ignore {
+        c.html.muted += 1
+        return Scope { opened: 0, muted: true }
+    }
+    for e in rule.path { c.html.open(e.duplicate()) }
+    Scope { opened: rule.path.len(), muted: false }
+}
+
+fn enter_one(mut c: Conv, move e: Elem) -> Scope {
+    c.html.open(move e)
+    Scope { opened: 1, muted: false }
+}
+
+fn leave_path(mut c: Conv, s: Scope) {
+    if s.muted { c.html.muted -= 1 }
+    for _ in 0..s.opened { c.html.close() }
+}
+
+fn enter_rule(env: Env, mut c: Conv, subject: Subject, fallback: str, mut scopes: Vec<Scope>) {
+    if find_rule(env.rules, Query { subject }) is .Some(i) {
+        scopes.push(enter_path(mut c, env.rules[i]))
+    } else if !fallback.is_empty() {
+        scopes.push(enter_one(mut c, joined(fallback)))
+    }
+}
+
+fn leave_all(mut c: Conv, scopes: Vec<Scope>) {
+    let i = scopes.len()
+    while i > 0 {
+        i -= 1
+        leave_path(mut c, scopes[i])
+    }
+}
+
+fn truthy(v: Option<str>) -> bool { v != .Some("false") && v != .Some("0") }
+
+fn on(t: Tree, props: u32, tag: Tag) -> bool { if t.child(props, tag) is .Some(e) { truthy(t.val(e)) } else { false } }
+
+fn text_of(t: Tree, id: u32) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = t.nodes[id.to_u64()].first
+    while n != NIL {
+        xml.decode_into(t.nodes[n.to_u64()].token().content(t.scan.buffer()), mut out)
+        n = t.nodes[n.to_u64()].next
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn emit_checkbox(mut c: Conv, checked: bool) {
+    let e = fresh("input").with("type", "checkbox")
+    if checked { e = move e.with("checked", "checked") }
+    c.html.open(move e)
+    c.html.close()
+}
+
+fn put_text(mut c: Conv, text: [u8]) {
+    if text.len() == 0 { return }
+    if c.pending.len() > 0 {
+        let checked = c.pending[c.pending.len() - 1]
+        c.pending.truncate(c.pending.len() - 1)
+        emit_checkbox(mut c, checked)
+        return
+    }
+    c.html.text(text)
+}
+
+fn plain(raw: [u8]) -> bool {
+    for b in raw { if b == '&' || b == '\r' { return false } }
+    true
+}
+
+fn unix_lines(text: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..text.len() {
+        if text[i] == '\r' {
+            if i + 1 >= text.len() || text[i + 1] != '\n' { out.push('\n') }
+        } else {
+            out.push(text[i])
+        }
+    }
+    out
+}
+
+fn put_run_text(t: Tree, mut c: Conv, id: u32) {
+    let n = t.nodes[id.to_u64()].first
+    while n != NIL {
+        let raw = t.nodes[n.to_u64()].token().content(t.scan.buffer())
+        if plain(raw) {
+            put_text(mut c, raw)
+        } else {
+            let out = std.bytes.Bytes.with_capacity(raw.len())
+            let lines = unix_lines(raw)
+            xml.decode_into(lines, mut out)
+            put_text(mut c, out.view_of())
+        }
+        n = t.nodes[n.to_u64()].next
+    }
+}
+
+fn is_space(b: u8) -> bool { b == ' ' || b == '\t' || b == '\n' || b == '\r' }
+
+fn skip_spaces(s: str, from: u64) -> u64 {
+    let at = from
+    while at < s.len() && is_space(s.byte(at)) { at += 1 }
+    at
+}
+
+fn link_target(s: str, from: u64) -> Option<str> {
+    if from >= s.len() { return .None }
+    if s.byte(from) == '"' {
+        let end: u64 = 0
+        let at = from + 1
+        while at < s.len() && s.byte(at) != '\n' && s.byte(at) != '\r' {
+            if s.byte(at) == '"' { end = at }
+            at += 1
+        }
+        if end > 0 { return .Some(s[from + 1..end].clone()) }
+    }
+    if s.byte(from) == '\\' { return .None }
+    let at = from
+    while at < s.len() && !is_space(s.byte(at)) { at += 1 }
+    .Some(s[from..at].clone())
+}
+
+fn read_instruction(s: str, checked: bool) -> Field {
+    let at = skip_spaces(s, 0)
+    if s[at..s.len()].starts_with("HYPERLINK") {
+        let after = skip_spaces(s, at + 9)
+        if after > at + 9 {
+            if s[after..s.len()].starts_with("\\l") {
+                let rest = skip_spaces(s, after + 2)
+                if rest > after + 2 {
+                    if link_target(s, rest) is .Some(target) { return Field { kind: .Anchor, target, checked: false } }
+                }
+            }
+            if link_target(s, after) is .Some(target) { return Field { kind: .Link, target, checked: false } }
+        }
+    }
+    if s.contains("FORMCHECKBOX") { return Field { kind: .Checkbox, target: "", checked } }
+    Field { kind: .Unknown, target: "", checked: false }
+}
+
+fn field_checked(t: Tree, id: u32) -> bool {
+    let box = t.child_or_nil(t.child_or_nil(id, .FfData), .CheckBox)
+    if t.child(box, .CheckedW) is .Some(e) { truthy(t.val(e)) } else { on(t, box, .Default) }
+}
+
+fn pop_field(mut c: Conv) -> Option<Field> {
+    let f: Option<Field> = try c.fields.pop()
+    move f
+}
+
+fn step_field(t: Tree, mut c: Conv, id: u32) -> Option<bool> {
+    match t.attr(id, .W, "fldCharType") ?? "" {
+        "begin" => {
+            c.fields.push(Field { kind: .Begin, target: "", checked: field_checked(t, id) })
+            c.instruction = ""
+        },
+        "end" => {
+            let .Some(f) = pop_field(mut c) else {
+                c.warn_read("Ignoring complex field end character without corresponding start character")
+                return .None
+            }
+            let done = if f.kind is .Begin { read_instruction(c.instruction, f.checked) } else { move f }
+            if done.kind is .Checkbox { return .Some(done.checked) }
+        },
+        "separate" => {
+            let .Some(f) = pop_field(mut c) else {
+                c.warn_read("Ignoring complex field separator character without corresponding start character")
+                return .None
+            }
+            let checked = f.kind is .Begin && f.checked
+            c.fields.push(read_instruction(c.instruction, checked))
+        },
+        _ => {},
+    }
+    .None
+}
+
+fn style_name(defs: Map<str, StyleDef>, mut c: Conv, kind: str, id: Option<str>) -> Option<str> {
+    let .Some(style_id) = id else { return .None }
+    if style_id.is_empty() { return .None }
+    if defs.get_view(style_id) is .Some(def) { return def.name.clone() }
+    c.warn_read("$kind style with ID $style_id was referenced but not defined in the document")
+    .None
+}
+
+fn shown(v: Option<str>) -> str { if v is .Some(s) { s.clone() } else { "null" } }
+
+const MISSING: u64 = 0xFFFF_FFFF
+
+fn paragraph_rule(env: Env, mut c: Conv, style_id: Option<str>, style: Option<str>, list: Option<Level>) -> u64 {
+    let key = if style_id is .Some(s) { s.clone() } else { "\n" }
+    if list is .Some(l) { key = "$key\n${l.level}\n${l.ordered}" }
+    if c.paragraph_rules.lookup(key) is .Some(i) { return i }
+    let q = Query { subject: .Paragraph, style_id: style_id.clone(), style_name: style.clone() }
+    if list is .Some(l) { q.listed = true; q.ordered = l.ordered; q.level = l.level }
+    let found = find_rule(env.rules, q) ?? MISSING
+    c.paragraph_rules.insert(key, found)
+    found
+}
+
+fn run_rule(env: Env, mut c: Conv, style_id: Option<str>, style: Option<str>) -> u64 {
+    let key = if style_id is .Some(s) { s.clone() } else { "\n" }
+    if c.run_rules.lookup(key) is .Some(i) { return i }
+    let found = find_rule(env.rules, Query { subject: .Run, style_id: style_id.clone(), style_name: style.clone() }) ?? MISSING
+    c.run_rules.insert(key, found)
+    found
+}
+
+fn list_level(env: Env, t: Tree, props: u32, style_id: Option<str>) -> Option<Level> {
+    let num = t.child_or_nil(props, .NumPr)
+    let level = t.val(t.child_or_nil(num, .Ilvl))
+    let num_id = t.val(t.child_or_nil(num, .NumId))
+    if level is .Some(l) { if num_id is .Some(n) { return env.numbering.find(env.styles, n, l) } }
+    if style_id is .Some(s) { if env.numbering.by_style.lookup(s) is .Some(found) { return .Some(found) } }
+    if num_id is .Some(n) { return env.numbering.find(env.styles, n, "0") }
+    .None
+}
+
+pub fn walk_children(env: Env, t: Tree, rel: Relations, mut c: Conv, id: u32) {
+    if id == NIL { return }
+    let n = t.nodes[id.to_u64()].first
+    while n != NIL {
+        walk(env, t, rel, mut c, n)
+        n = t.nodes[n.to_u64()].next
+    }
+}
+
+fn read_aside(env: Env, t: Tree, rel: Relations, mut c: Conv, id: u32) {
+    let depth = c.extras.len()
+    if depth > 0 && c.skimming == 0 {
+        c.extras[depth - 1].push(Aside { node: id, fields: c.fields.clone(), instruction: c.instruction.clone(), deleted: c.deleted.clone() })
+    }
+    let pending = std.mem.take(mut c.pending)
+    c.html.muted += 1
+    c.skimming += 1
+    walk_children(env, t, rel, mut c, id)
+    c.skimming -= 1
+    c.html.muted -= 1
+    c.pending = move pending
+}
+
+fn write_aside(env: Env, t: Tree, rel: Relations, mut c: Conv, aside: Aside) {
+    let fields = std.mem.replace(mut c.fields, aside.fields.clone())
+    let instruction = std.mem.replace(mut c.instruction, aside.instruction.clone())
+    let deleted = std.mem.replace(mut c.deleted, aside.deleted.clone())
+    let pending = std.mem.take(mut c.pending)
+    let reading = c.reading
+    c.reading = false
+    walk_children(env, t, rel, mut c, aside.node)
+    c.reading = reading
+    c.pending = move pending
+    c.deleted = move deleted
+    c.instruction = move instruction
+    c.fields = move fields
+}
+
+fn paragraph(env: Env, t: Tree, rel: Relations, mut c: Conv, id: u32) {
+    let props = t.child_or_nil(id, .PPr)
+    if is_deleted(t, id) {
+        let n = t.nodes[id.to_u64()].first
+        while n != NIL {
+            c.deleted.push(n)
+            n = t.nodes[n.to_u64()].next
+        }
+        return
+    }
+    let carried = std.mem.take(mut c.deleted)
+    let style_id = t.val(t.child_or_nil(props, .PStyle))
+    let style = style_name(env.styles.paragraph, mut c, "Paragraph", style_id)
+    let list = list_level(env, t, props, style_id)
+    let rule = paragraph_rule(env, mut c, style_id, style, list)
+    c.extras.push([])
+    let scope = if rule != MISSING {
+        enter_path(mut c, env.rules[rule])
+    } else {
+        if style_id is .Some(s) { if !s.is_empty() { c.warn("Unrecognised paragraph style: '${shown(style)}' (Style ID: $s)") } }
+        enter_one(mut c, fresh("p"))
+    }
+    if env.keep_empty { c.html.force() }
+    for n in carried { walk(env, t, rel, mut c, n) }
+    walk_children(env, t, rel, mut c, id)
+    leave_path(mut c, scope)
+    let extras = c.extras.pop() ?? []
+    if c.html.raw && c.html.muted == 0 { c.html.out.push_str("\n\n") }
+    for aside in extras { write_aside(env, t, rel, mut c, aside) }
+}
+
+fn run(env: Env, t: Tree, rel: Relations, mut c: Conv, id: u32) {
+    let props = t.child_or_nil(id, .RPr)
+    let boxes: Vec<Option<bool>> = []
+    let n = t.nodes[id.to_u64()].first
+    while n != NIL {
+        let tag = t.nodes[n.to_u64()].tag
+        if tag is .FldChar { boxes.push(step_field(t, mut c, n)) }
+        else if tag is .InstrText { c.instruction.push(text_of(t, n)) }
+        n = t.nodes[n.to_u64()].next
+    }
+    let scopes: Vec<Scope> = []
+    let style_id = t.val(t.child_or_nil(props, .RStyle))
+    let style = style_name(env.styles.run, mut c, "Run", style_id)
+    let rule = run_rule(env, mut c, style_id, style)
+    if rule != MISSING {
+        scopes.push(enter_path(mut c, env.rules[rule]))
+    } else if style_id is .Some(s) {
+        if !s.is_empty() { c.warn("Unrecognised run style: '${shown(style)}' (Style ID: $s)") }
+    }
+    if props != NIL && t.nodes[props.to_u64()].first != NIL {
+        if on(t, props, .B) { enter_rule(env, mut c, .Bold, "strong", mut scopes) }
+        if on(t, props, .I) { enter_rule(env, mut c, .Italic, "em", mut scopes) }
+        let align = t.val(t.child_or_nil(props, .VertAlign)) ?? ""
+        if align == "superscript" { scopes.push(enter_one(mut c, joined("sup"))) }
+        if align == "subscript" { scopes.push(enter_one(mut c, joined("sub"))) }
+        if t.val(t.child_or_nil(props, .U)) is .Some(u) {
+            if u != "false" && u != "0" && u != "none" { enter_rule(env, mut c, .Underline, "", mut scopes) }
+        }
+        if on(t, props, .Strike) || (env.markdown && on(t, props, .Dstrike)) { enter_rule(env, mut c, .Strikethrough, "s", mut scopes) }
+        if on(t, props, .Caps) { enter_rule(env, mut c, .AllCaps, "", mut scopes) }
+        if on(t, props, .SmallCaps) { enter_rule(env, mut c, .SmallCaps, "", mut scopes) }
+        let color = t.val(t.child_or_nil(props, .Highlight)) ?? ""
+        if !color.is_empty() && color != "none" {
+            if find_rule(env.rules, Query { subject: .Highlight, value: color }) is .Some(i) {
+                scopes.push(enter_path(mut c, env.rules[i]))
+            }
+        }
+    }
+    let link = c.fields.len()
+    while link > 0 && !(c.fields[link - 1].kind is .Link || c.fields[link - 1].kind is .Anchor) { link -= 1 }
+    if link > 0 {
+        let target = c.fields[link - 1].target.clone()
+        let href = if c.fields[link - 1].kind is .Link { target } else { "#${env.id_prefix}$target" }
+        scopes.push(enter_one(mut c, joined("a").with("href", href)))
+    }
+    let at: u64 = 0
+    n = t.nodes[id.to_u64()].first
+    while n != NIL {
+        let tag = t.nodes[n.to_u64()].tag
+        if tag is .FldChar {
+            if boxes[at] is .Some(checked) { emit_checkbox(mut c, checked) }
+            at += 1
+        } else if !(tag is .InstrText) {
+            walk(env, t, rel, mut c, n)
+        }
+        n = t.nodes[n.to_u64()].next
+    }
+    leave_all(mut c, scopes)
+}
+
+fn hyperlink(env: Env, t: Tree, rel: Relations, mut c: Conv, id: u32) {
+    let anchor = t.attr(id, .W, "anchor") ?? ""
+    let rel_id = t.attr(id, .R, "id") ?? ""
+    let href = ""
+    if !rel_id.is_empty() {
+        href = rel.targets.get_cloned(rel_id) ?? "undefined"
+        if !anchor.is_empty() {
+            let cut = href.find("#") ?? href.len()
+            href = "${href[0..cut]}#$anchor"
+        }
+    } else if !anchor.is_empty() {
+        href = "#${env.id_prefix}$anchor"
+    } else {
+        walk_children(env, t, rel, mut c, id)
+        return
+    }
+    let e = joined("a").with("href", href)
+    let frame = t.attr(id, .W, "tgtFrame") ?? ""
+    if !frame.is_empty() { e = move e.with("target", frame) }
+    c.html.open(move e)
+    walk_children(env, t, rel, mut c, id)
+    c.html.close()
+}
+
+fn note_reference(env: Env, t: Tree, mut c: Conv, id: u32, end: bool) {
+    if c.html.muted > 0 || c.html.raw { return }
+    let note = t.attr(id, .W, "id") ?? "undefined"
+    let kind = if end { "endnote" } else { "footnote" }
+    c.html.open(fresh("sup"))
+    c.html.open(fresh("a").with("href", "#${env.id_prefix}$kind-$note").with("id", "${env.id_prefix}$kind-ref-$note"))
+    c.note_refs.push(NoteRef { end, id: note })
+    c.note_count += 1
+    let label = "[${c.note_count}]"
+    c.html.text(label)
+    c.html.close()
+    c.html.close()
+}
+
+fn comment_reference(env: Env, t: Tree, mut c: Conv, id: u32) {
+    let .Some(i) = find_rule(env.rules, Query { subject: .CommentReference }) else { return }
+    let scope = enter_path(mut c, env.rules[i])
+    if c.html.muted == 0 {
+        let note = t.attr(id, .W, "id") ?? "undefined"
+        c.html.open(fresh("a").with("href", "#${env.id_prefix}comment-$note").with("id", "${env.id_prefix}comment-ref-$note"))
+        c.comment_refs.push(note.clone())
+        c.comment_count += 1
+        let label = "[${c.initials.get_cloned(note) ?? ""}${c.comment_count}]"
+        c.html.text(label)
+        c.html.close()
+    }
+    leave_path(mut c, scope)
+}
+
+fn line_break(env: Env, t: Tree, mut c: Conv, id: u32) {
+    let given = t.attr(id, .W, "type") ?? "textWrapping"
+    let kind = match given {
+        "textWrapping" => "line",
+        "page" => "page",
+        "column" => "column",
+        _ => { c.warn_read("Unsupported break type: $given"); return },
+    }
+    if find_rule(env.rules, Query { subject: .Break, value: kind.clone() }) is .Some(i) {
+        leave_path(mut c, enter_path(mut c, env.rules[i]))
+    } else if kind == "line" {
+        leave_path(mut c, enter_one(mut c, fresh("br")))
+    }
+}
+
+fn hex(s: str) -> Option<u32> {
+    let at: u64 = 0
+    let v = std.bytes.parse_u64(s, 16, mut at) catch { _ => return .None }
+    if v > 0xFFFF { .None } else { .Some(v.to_u32()) }
+}
+
+fn symbol_of(t: Tree, id: u32) -> Option<u32> {
+    let font = t.attr(id, .W, "font") ?? "undefined"
+    let code = t.attr(id, .W, "char") ?? "undefined"
+    if hex(code) is .Some(v) { if symbol(font, v) is .Some(found) { return .Some(found) } }
+    if code.len() == 4 && code.starts_with("F0") { if hex(code[2..4]) is .Some(v) { return symbol(font, v) } }
+    .None
+}
+
+fn symbol_char(t: Tree, mut c: Conv, id: u32) {
+    if symbol_of(t, id) is .Some(v) {
+        let out = std.bytes.Bytes.new()
+        xml.decode_into("&#$v;", mut out)
+        put_text(mut c, out.view_of())
+    } else {
+        let font = t.attr(id, .W, "font") ?? "undefined"
+        let code = t.attr(id, .W, "char") ?? "undefined"
+        c.warn_read("A w:sym element with an unsupported character was ignored: char $code in font $font")
+    }
+}
+
+fn blank_text(v: Option<str>) -> bool { if v is .Some(s) { s.trim().is_empty() } else { true } }
+
+fn image(env: Env, mut c: Conv, path: str, linked: bool, alt: Option<str>, href: Option<str>) {
+    let kind = env.types.find(path)
+    let shown_kind = shown(kind)
+    match shown_kind {
+        "image/png" | "image/gif" | "image/jpeg" | "image/svg+xml" | "image/tiff" => {},
+        _ => c.warn_read("Image of type $shown_kind is unlikely to display in web browsers"),
+    }
+    if c.html.muted > 0 { return }
+    if c.html.raw { return }
+    if env.hand_over_pictures {
+        let index = c.pictures.len()
+        c.pictures.push(Picture { path: path.clone(), kind: shown_kind, alt: if alt is .Some(a) { a.clone() } else { "" }, linked })
+        if env.failed_pictures.contains(index) { return }
+        if href is .Some(h) { c.html.open(joined("a").with("href", h.clone())) }
+        c.html.force()
+        c.html.out.push_str("\u{0}$index\u{0}")
+        if href is .Some(_) { c.html.close() }
+        return
+    }
+    if linked {
+        c.late_log.push(Message { failed: true, text: "could not read external image '$path', external file access is disabled" })
+        return
+    }
+    if zip.Archive.find(env.archive, path) is .None {
+        c.late_log.push(Message { failed: true, text: "Cannot read properties of null (reading 'async')" })
+        return
+    }
+    if env.markdown {
+        write_image(mut c, "data:$shown_kind;base64,", alt, href)
+        return
+    }
+    let bytes = zip.Archive.bytes(env.archive, path, env.limits) catch { _ => {
+        c.late_log.push(Message { failed: true, text: "could not read image: '$path'" })
+        return
+    } }
+    let encoded: Vec<u8> = Vec.filled(std.enc.base64_encoded_len(bytes.len(), .Standard), 0)
+    let _ = std.enc.base64_encode_into(bytes, .Standard, mut encoded.items.slice_mut(0, encoded.len()))
+    write_image(mut c, "data:$shown_kind;base64,${std.text.from_utf8_lossy(encoded)}", alt, href)
+}
+
+fn write_image(mut c: Conv, move src: str, alt: Option<str>, href: Option<str>) {
+    let e = fresh("img")
+    if alt is .Some(a) { if !a.is_empty() { e = move e.with("alt", a.clone()) } }
+    e = move e.with("src", move src)
+    if href is .Some(h) { c.html.open(joined("a").with("href", h.clone())) }
+    c.html.open(move e)
+    c.html.close()
+    if href is .Some(_) { c.html.close() }
+}
+
+fn entry_name(target: str) -> str { if target.starts_with("/") { target[1..target.len()].clone() } else { "word/$target" } }
+
+fn nested(t: Tree, parents: Vec<u32>, tag: Tag) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for p in parents {
+        let n = t.nodes[p.to_u64()].first
+        while n != NIL {
+            if t.nodes[n.to_u64()].tag == tag { out.push(n) }
+            n = t.nodes[n.to_u64()].next
+        }
+    }
+    out
+}
+
+fn drawing(env: Env, t: Tree, rel: Relations, mut c: Conv, id: u32) {
+    let found: Vec<u32> = [id]
+    for tag in [Tag.Graphic, Tag.GraphicData, Tag.PicPic, Tag.BlipFill, Tag.Blip] { found = nested(t, found, tag) }
+    let props = t.child_or_nil(id, .DocPr)
+    let descr = t.attr(props, .None, "descr")
+    let alt = if blank_text(descr) { t.attr(props, .None, "title") } else { descr }
+    let click = t.attr(t.child_or_nil(props, .HlinkClick), .R, "id") ?? ""
+    let href: Option<str> = if click.is_empty() { .None } else { rel.targets.get_cloned(click) }
+    for blip in found {
+        let embed = t.attr(blip, .R, "embed") ?? ""
+        let link = t.attr(blip, .R, "link") ?? ""
+        if !embed.is_empty() {
+            image(env, mut c, entry_name(rel.targets.get_cloned(embed) ?? ""), false, alt, href)
+        } else if !link.is_empty() {
+            image(env, mut c, rel.targets.get_cloned(link) ?? "", true, alt, href)
+        } else {
+            c.warn_read("Could not find image file for a:blip element")
+        }
+    }
+}
+
+fn image_data(env: Env, t: Tree, rel: Relations, mut c: Conv, id: u32) {
+    let rel_id = t.attr(id, .R, "id") ?? ""
+    if rel_id.is_empty() {
+        c.warn_read("A v:imagedata element without a relationship ID was ignored")
+        return
+    }
+    image(env, mut c, entry_name(rel.targets.get_cloned(rel_id) ?? ""), false, .None, .None)
+}
+
+fn is_deleted(t: Tree, id: u32) -> bool {
+    t.child(t.child_or_nil(t.child_or_nil(id, .PPr), .RPr), .Del) is .Some(_)
+}
+
+fn count_texts(t: Tree, id: u32) -> u64 {
+    if id == NIL { return 0 }
+    let count: u64 = 0
+    let n = t.nodes[id.to_u64()].first
+    while n != NIL {
+        count += texts_in(t, n)
+        n = t.nodes[n.to_u64()].next
+    }
+    count
+}
+
+fn texts_in(t: Tree, n: u32) -> u64 {
+    match t.nodes[n.to_u64()].tag {
+        .T => if text_of(t, n).len() > 0 { 1 } else { 0 },
+        .NoBreakHyphen | .SoftHyphen => 1,
+        .Sym => if symbol_of(t, n) is .Some(_) { 1 } else { 0 },
+        .P => if is_deleted(t, n) { 0 } else { count_texts(t, n) },
+        .R | .Container | .Hyperlink | .Tbl | .Tr | .Tc => count_texts(t, n),
+        .Sdt => {
+            let inside = count_texts(t, t.child_or_nil(n, .SdtContent))
+            if inside > 0 && sdt_state(t, n) is .Some(_) { inside - 1 } else { inside }
+        },
+        .AlternateContent => count_texts(t, t.child_or_nil(n, .Fallback)),
+        _ => 0,
+    }
+}
+
+fn structured(env: Env, t: Tree, rel: Relations, mut c: Conv, id: u32) {
+    let content = t.child_or_nil(id, .SdtContent)
+    let .Some(checked) = sdt_state(t, id) else {
+        walk_children(env, t, rel, mut c, content)
+        return
+    }
+    let outer = c.pending.len()
+    if count_texts(t, content) > 0 {
+        c.pending.push(checked)
+        walk_children(env, t, rel, mut c, content)
+        c.pending.truncate(outer)
+    } else {
+        c.html.muted += 1
+        walk_children(env, t, rel, mut c, content)
+        c.html.muted -= 1
+        emit_checkbox(mut c, checked)
+    }
+}
+
+@derive(Copy)
+struct Cell { node: u32, checkbox: Option<bool>, is_cell: bool, columns: u64, rows: u64, continues: bool }
+
+struct Row { node: u32, checkbox: Option<bool>, is_row: bool, header: bool, cells: Vec<Cell> }
+
+@derive(Copy)
+struct Member { node: u32, checkbox: Option<bool> }
+
+fn sdt_state(t: Tree, id: u32) -> Option<bool> {
+    let .Some(box) = t.child(t.child_or_nil(id, .SdtPr), .Checkbox) else { return .None }
+    .Some(if t.child(box, .Checked) is .Some(e) { truthy(t.attr(e, .Wordml, "val")) } else { false })
+}
+
+fn mark_checkbox(t: Tree, mut out: Vec<Member>, from: u64, state: Option<bool>) {
+    for i in from..out.len() {
+        if texts_in(t, out[i].node) > 0 {
+            out[i].checkbox = state
+            return
+        }
+    }
+}
+
+fn members(t: Tree, id: u32, mut out: Vec<Member>) {
+    if id == NIL { return }
+    let n = t.nodes[id.to_u64()].first
+    while n != NIL {
+        match t.nodes[n.to_u64()].tag {
+            .Container => members(t, n, mut out),
+            .AlternateContent => members(t, t.child_or_nil(n, .Fallback), mut out),
+            .Sdt => {
+                let content = t.child_or_nil(n, .SdtContent)
+                let state = sdt_state(t, n)
+                if state is .Some(_) && count_texts(t, content) == 0 {
+                    out.push(Member { node: n, checkbox: .None })
+                } else {
+                    let from = out.len()
+                    members(t, content, mut out)
+                    if state is .Some(_) { mark_checkbox(t, mut out, from, state) }
+                }
+            },
+            .Ignored | .Del | .PPr | .RPr | .TblPr | .TrPr | .TcPr => {},
+            .BookmarkStart => { if t.attr(n, .W, "name") != .Some("_GoBack") { out.push(Member { node: n, checkbox: .None }) } },
+            _ => out.push(Member { node: n, checkbox: .None }),
+        }
+        n = t.nodes[n.to_u64()].next
+    }
+}
+
+fn read_row(t: Tree, id: u32) -> Row {
+    let found: Vec<Member> = []
+    members(t, id, mut found)
+    let cells: Vec<Cell> = []
+    for member in found {
+        let n = member.node
+        let props = t.child_or_nil(n, .TcPr)
+        let merge = t.child(props, .VMerge)
+        let continues = if merge is .Some(m) { let v = t.val(m) ?? ""; v == "continue" || v.is_empty() } else { false }
+        cells.push(Cell {
+            node: n, checkbox: member.checkbox, is_cell: t.nodes[n.to_u64()].tag is .Tc,
+            columns: small_number(t.val(t.child_or_nil(props, .GridSpan)) ?? "1", 1), rows: 1, continues,
+        })
+    }
+    let header = t.child(t.child_or_nil(id, .TrPr), .TblHeader) is .Some(_)
+    Row { node: id, checkbox: .None, is_row: true, header, cells }
+}
+
+fn read_rows(t: Tree, id: u32) -> Vec<Row> {
+    let found: Vec<Member> = []
+    members(t, id, mut found)
+    let rows: Vec<Row> = []
+    for member in found {
+        let n = member.node
+        if t.nodes[n.to_u64()].tag is .Tr {
+            if t.child(t.child_or_nil(n, .TrPr), .Del) is .Some(_) { continue }
+            let row = read_row(t, n)
+            row.checkbox = member.checkbox
+            rows.push(move row)
+        } else {
+            rows.push(Row { node: n, checkbox: .None, is_row: false, header: false, cells: [] })
+        }
+    }
+    move rows
+}
+
+fn produces(t: Tree, id: u32) -> bool { !(t.nodes[id.to_u64()].tag is .Other) }
+
+fn merge_cells(t: Tree, mut rows: Vec<Row>) -> str {
+    let problem = ""
+    for r in rows {
+        if !r.is_row && produces(t, r.node) { problem = "unexpected non-row element in table, cell merging may be incorrect" }
+    }
+    if problem.is_empty() {
+        for r in rows {
+            for cell in r.cells {
+                if !cell.is_cell && produces(t, cell.node) {
+                    problem = "unexpected non-cell element in table row, cell merging may be incorrect"
+                }
+            }
+        }
+    }
+    if !problem.is_empty() {
+        for i in 0..rows.len() { for j in 0..rows[i].cells.len() { rows[i].cells[j].continues = false } }
+        return problem
+    }
+    let tops: Map<u64, (u64, u64)> = Map.new()
+    for i in 0..rows.len() {
+        let column: u64 = 0
+        for j in 0..rows[i].cells.len() {
+            if !rows[i].cells[j].is_cell { continue }
+            let top = tops.lookup(column)
+            if rows[i].cells[j].continues && top is .Some(_) {
+                if top is .Some(at) { rows[at.0].cells[at.1].rows += 1 }
+            } else {
+                rows[i].cells[j].continues = false
+                tops.insert(column, (i, j))
+            }
+            column += rows[i].cells[j].columns
+        }
+    }
+    ""
+}
+
+fn table_cell(env: Env, t: Tree, rel: Relations, mut c: Conv, cell: Cell) {
+    if cell.continues {
+        c.html.muted += 1
+        walk_children(env, t, rel, mut c, cell.node)
+        c.html.muted -= 1
+        return
+    }
+    let e = fresh(if c.header { "th" } else { "td" })
+    if cell.columns != 1 { e = move e.with("colspan", "${cell.columns}") }
+    if cell.rows != 1 { e = move e.with("rowspan", "${cell.rows}") }
+    c.html.open(move e)
+    c.html.force()
+    let outer = c.pending.len()
+    if cell.checkbox is .Some(checked) { c.pending.push(checked) }
+    walk_children(env, t, rel, mut c, cell.node)
+    c.pending.truncate(outer)
+    c.html.close()
+}
+
+fn table_row(env: Env, t: Tree, rel: Relations, mut c: Conv, row: Row) {
+    if !row.is_row {
+        walk(env, t, rel, mut c, row.node)
+        return
+    }
+    c.html.open(fresh("tr"))
+    c.html.force()
+    let outer = c.pending.len()
+    if row.checkbox is .Some(checked) { c.pending.push(checked) }
+    for cell in row.cells {
+        if cell.is_cell { table_cell(env, t, rel, mut c, cell) } else { walk(env, t, rel, mut c, cell.node) }
+    }
+    c.pending.truncate(outer)
+    c.html.close()
+}
+
+fn table(env: Env, t: Tree, rel: Relations, mut c: Conv, id: u32) {
+    let style_id = t.val(t.child_or_nil(t.child_or_nil(id, .TblPr), .TblStyle))
+    let style: Option<str> = if style_id is .Some(s) { if env.styles.table.get_view(s) is .Some(def) { def.name.clone() } else { .None } } else { .None }
+    let rows = read_rows(t, id)
+    let problem = merge_cells(t, mut rows)
+    let scope = if find_rule(env.rules, Query { subject: .Table, style_id: style_id.clone(), style_name: style }) is .Some(i) {
+        enter_path(mut c, env.rules[i])
+    } else {
+        enter_one(mut c, fresh("table"))
+    }
+    c.html.force()
+    let outer = c.header
+    let heads: u64 = 0
+    while heads < rows.len() && rows[heads].header { heads += 1 }
+    if heads > 0 {
+        c.header = true
+        c.html.open(fresh("thead"))
+        for i in 0..heads { table_row(env, t, rel, mut c, rows[i]) }
+        c.html.close()
+        c.html.open(fresh("tbody"))
+    }
+    c.header = false
+    for i in heads..rows.len() { table_row(env, t, rel, mut c, rows[i]) }
+    if heads > 0 { c.html.close() }
+    c.header = outer
+    leave_path(mut c, scope)
+    if !problem.is_empty() { c.warn_read(problem) }
+    let _ = style_name(env.styles.table, mut c, "Table", style_id)
+}
+
+pub fn walk(env: Env, t: Tree, rel: Relations, mut c: Conv, id: u32) {
+    match t.nodes[id.to_u64()].tag {
+        .P => paragraph(env, t, rel, mut c, id),
+        .R => run(env, t, rel, mut c, id),
+        .T => put_run_text(t, mut c, id),
+        .Container => walk_children(env, t, rel, mut c, id),
+        .Hyperlink => hyperlink(env, t, rel, mut c, id),
+        .Tbl => table(env, t, rel, mut c, id),
+        .Tr => table_row(env, t, rel, mut c, read_row(t, id)),
+        .Tc => table_cell(env, t, rel, mut c, Cell { node: id, checkbox: .None, is_cell: true, columns: 1, rows: 1, continues: false }),
+        .Tab => c.html.text("\t"),
+        .NoBreakHyphen => put_text(mut c, "\u{2011}"),
+        .SoftHyphen => put_text(mut c, "\u{AD}"),
+        .Sym => symbol_char(t, mut c, id),
+        .Br => line_break(env, t, mut c, id),
+        .FldChar => { if step_field(t, mut c, id) is .Some(checked) { emit_checkbox(mut c, checked) } },
+        .InstrText => c.instruction.push(text_of(t, id)),
+        .FootnoteReference => note_reference(env, t, mut c, id, false),
+        .EndnoteReference => note_reference(env, t, mut c, id, true),
+        .CommentReference => comment_reference(env, t, mut c, id),
+        .BookmarkStart => {
+            let name = t.attr(id, .W, "name") ?? "undefined"
+            if name != "_GoBack" {
+                c.html.open(fresh("a").with("id", "${env.id_prefix}$name"))
+                c.html.force()
+                c.html.close()
+            }
+        },
+        .AlternateContent => walk_children(env, t, rel, mut c, t.child_or_nil(id, .Fallback)),
+        .Sdt => structured(env, t, rel, mut c, id),
+        .Drawing => drawing(env, t, rel, mut c, id),
+        .ImageData => image_data(env, t, rel, mut c, id),
+        .Pict => read_aside(env, t, rel, mut c, id),
+        .Math | .MathBlock => {
+            if env.markdown { equations(t, mut c, id) } else { c.warn_read("An unrecognised element was ignored: ${t.full_name(id)}") }
+        },
+        .Text | .Ignored | .Del | .PPr | .RPr | .TblPr | .TrPr | .TcPr => {},
+        _ => c.warn_read("An unrecognised element was ignored: ${t.full_name(id)}"),
+    }
+}

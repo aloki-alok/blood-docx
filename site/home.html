@@ -1,0 +1,35 @@
+<section class="top">
+<h1>Turn a Word file into clean Markdown</h1>
+<p class="lead">Drop a .docx anywhere on this page. It's converted right here, and the file never leaves your computer.</p>
+<p class="start"><label class="button" for="file">Choose a Word file</label><input id="file" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"> <a href="supply-agreement.docx" download>Get the sample file</a></p>
+<p id="status" class="status" role="status">This is the sample file: bold words, a table, a list and an equation.</p>
+</section>
+
+<section class="desk" aria-label="Converter">
+<div class="sheet"><h2 id="left">supply-agreement.docx</h2><iframe id="paper" title="The Word file as a page" sandbox="allow-same-origin" srcdoc="{{paper}}"></iframe></div>
+<div class="code"><div class="bar"><div role="group" aria-label="Output"><button type="button" data-kind="markdown" aria-pressed="true">Markdown</button><button type="button" data-kind="html" aria-pressed="false">HTML</button></div><button type="button" id="copy"><span>Copy</span><span aria-hidden="true">Copied</span></button></div><pre id="result" tabindex="0" aria-label="Result"><code>{{markdown}}</code></pre></div>
+</section>
+
+<section class="text">
+<h2>Use it in your code</h2>
+<p>It runs the same way in Python, in Node.js and on the command line.</p>
+<pre><code>uvx blood-docx report.docx
+npx blood-docx report.docx</code></pre>
+<pre><code>import blood_docx
+
+print(blood_docx.convert_to_markdown("report.docx").value)</code></pre>
+<p>The <a href="docs/">docs</a> cover style maps, pictures and every option.</p>
+
+<h2>It keeps what other converters lose</h2>
+<p>When the space between two words is bold, Microsoft's markitdown drops it. These two lines are from real files:</p>
+<div class="wide" tabindex="0" role="region" aria-label="Comparison"><table>
+<tr><th scope="row">markitdown</th><td>ALLPRODUCTION EMPLOYEES</td><td>from 20to 27 September</td></tr>
+<tr><th scope="row">blood-docx</th><td>ALL PRODUCTION EMPLOYEES</td><td>from 20 to 27 September</td></tr>
+</table></div>
+<p>It also turns Word equations into LaTeX that a parser accepts. <a href="word-to-markdown/">See how the two compare on 1,817 files</a>.</p>
+
+<h2>It's about 65 times faster than markitdown</h2>
+<p>That's the middle result over 1,787 Word files in Python. As a replacement for <a href="mammoth-alternative/">mammoth</a> in Node.js, it gives the same HTML about 15 times faster.</p>
+<img src="speed.svg" width="760" height="170" alt="Time to convert 1,789 Word files: blood-docx 0.46 seconds, mammoth 7.00 seconds">
+<p>The <a href="benchmarks/">benchmarks</a> say how we measured, and where another tool is the better pick.</p>
+</section>

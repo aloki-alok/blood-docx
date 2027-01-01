@@ -1,0 +1,275 @@
+namespace blood_docx
+
+pub struct Options {
+    pub style_map: str = ""
+    pub default_styles: bool = true
+    pub embedded_styles: bool = true
+    pub id_prefix: str = ""
+    pub keep_empty: bool = false
+    pub raw_text: bool = false
+    pub quote_text: bool = false
+    pub markdown: bool = false
+    pub hand_over_pictures: bool = false
+    pub failed_pictures: Vec<u64> = []
+}
+
+pub struct Output { pub html: Vec<u8>, pub messages: Vec<Message>, pub pictures: Vec<Picture> }
+
+pub fn limits() -> zip.Options {
+    zip.Options {
+        max_archive_bytes: 1_073_741_824, max_entry_bytes: 268_435_456,
+        max_inflated_bytes: 2_147_483_648, max_inflate_bytes: 268_435_456,
+    }
+}
+
+const UNDERLINE_RULE: str = "u => u"
+
+@derive(Eq, Show)
+pub enum NotWord { NoDocument, NoBody }
+
+const OFFICE: str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+
+struct Story { tree: Tree, rel: Relations, notes: Vec<u32>, ids: Map<str, u32> }
+
+const END_RECORD: u64 = 22
+
+fn find_end_record(raw: [u8]) -> Option<u64> {
+    if raw.len() < END_RECORD { return .None }
+    let at = raw.len() - END_RECORD + 1
+    while at > 0 {
+        at -= 1
+        if raw[at] == 0x50 && raw[at + 1] == 0x4B && raw[at + 2] == 5 && raw[at + 3] == 6 { return .Some(at) }
+    }
+    .None
+}
+
+fn trim_to_zip(raw: [u8]) -> Option<(u64, u64)> {
+    let .Some(at) = find_end_record(raw) else { return .None }
+    let directory = read_u32(raw, at + 12) + read_u32(raw, at + 16)
+    let end = at + END_RECORD + raw[at + 20].to_u64() + raw[at + 21].to_u64() * 256
+    if directory > at || end > raw.len() { return .None }
+    let start = at - directory
+    if start == 0 && end == raw.len() { .None } else { .Some((start, end)) }
+}
+
+pub fn open_archive(raw: [u8]) -> zip.Archive fails { zip.Error } {
+    let opened = try zip.Archive.from_bytes_with(raw, limits())
+    match move opened {
+        .Ok(archive) => archive,
+        .Err(reason) => {
+            let .Some((start, end)) = trim_to_zip(raw) else { fail reason }
+            zip.Archive.from_bytes_with(raw[start..end], limits())?
+        },
+    }
+}
+
+fn part(archive: zip.Archive, path: str) -> Vec<u8> fails { zip.Error } {
+    if zip.Archive.find(archive, path) is .None { return [] }
+    zip.Archive.bytes(archive, path, limits())?
+}
+
+fn split_path(path: str) -> (str, str) {
+    if std.bytes.rfind_byte(path, '/') is .Some(at) {
+        (path[0..at].clone(), path[at + 1..path.len()].clone())
+    } else {
+        ("", path.clone())
+    }
+}
+
+fn join(base: str, target: str) -> str {
+    if target.starts_with("/") || base.is_empty() { target.clone() } else { "$base/$target" }
+}
+
+fn relations_path(path: str) -> str {
+    let (dir, name) = split_path(path)
+    join(dir, "_rels/$name.rels")
+}
+
+fn locate(archive: zip.Archive, rel: Relations, kind: str, base: str, fallback: str) -> str {
+    let wanted = "$OFFICE$kind"
+    for entry in rel.by_type {
+        if entry.0 != wanted { continue }
+        let full = join(base, entry.1)
+        let path = if full.starts_with("/") { full[1..full.len()].clone() } else { full }
+        if zip.Archive.find(archive, path) is .Some(_) { return path }
+    }
+    fallback.clone()
+}
+
+fn load_story(archive: zip.Archive, path: str, tag: Tag) -> Story fails { zip.Error, xml.Error } {
+    let raw = part(archive, path)?
+    let rel = read_relations(part(archive, relations_path(path))?)?
+    let story = Story { tree: Tree.open(raw), rel: move rel, notes: [], ids: Map.new() }
+    if raw.len() == 0 { return move story }
+    if !story.tree.enter_root()? { return move story }
+    loop {
+        let .Some(id) = story.tree.step()? else { break }
+        story.tree.complete(id)?
+        if story.tree.nodes[id.to_u64()].tag != tag { continue }
+        let kind = story.tree.attr(id, .W, "type") ?? ""
+        if kind == "separator" || kind == "continuationSeparator" { continue }
+        story.notes.push(id)
+        story.ids.insert(story.tree.attr(id, .W, "id") ?? "undefined", id)
+    }
+    move story
+}
+
+fn survey(env: Env, s: Story, mut c: Conv) {
+    c.html.muted += 1
+    for id in s.notes {
+        c.start_story()
+        walk_children(env, s.tree, s.rel, mut c, id)
+    }
+    c.start_story()
+    c.html.muted -= 1
+}
+
+fn back_link(mut c: Conv, href: str) {
+    c.html.open(joined("p"))
+    c.html.text(" ")
+    c.html.open(fresh("a").with("href", href.clone()))
+    c.html.text("\u{2191}")
+    c.html.close()
+    c.html.close()
+}
+
+fn write_notes(env: Env, feet: Story, ends: Story, mut c: Conv) {
+    let refs = std.mem.take(mut c.note_refs)
+    c.html.open(fresh("ol"))
+    for r in refs {
+        let kind = if r.end { "endnote" } else { "footnote" }
+        let found = if r.end { ends.ids.lookup(r.id) } else { feet.ids.lookup(r.id) }
+        let .Some(id) = found else { continue }
+        c.start_story()
+        c.html.open(fresh("li").with("id", "${env.id_prefix}$kind-${r.id}"))
+        if r.end { walk_children(env, ends.tree, ends.rel, mut c, id) } else { walk_children(env, feet.tree, feet.rel, mut c, id) }
+        back_link(mut c, "#${env.id_prefix}$kind-ref-${r.id}")
+        c.html.close()
+    }
+    c.html.close()
+}
+
+fn write_comments(env: Env, comments: Story, mut c: Conv) {
+    let refs = std.mem.take(mut c.comment_refs)
+    c.html.open(fresh("dl"))
+    for i in 0..refs.len() {
+        let .Some(id) = comments.ids.lookup(refs[i]) else { continue }
+        let label = "Comment [${c.initials.get_cloned(refs[i]) ?? ""}${i + 1}]"
+        c.start_story()
+        c.html.open(fresh("dt").with("id", "${env.id_prefix}comment-${refs[i]}"))
+        c.html.text(label)
+        c.html.close()
+        c.html.open(fresh("dd"))
+        walk_children(env, comments.tree, comments.rel, mut c, id)
+        back_link(mut c, "#${env.id_prefix}comment-ref-${refs[i]}")
+        c.html.close()
+    }
+    c.html.close()
+}
+
+fn walk_body(env: Env, mut t: Tree, rel: Relations, mut c: Conv) fails { xml.Error, NotWord } {
+    if !t.enter_root()? { fail NotWord.NoBody }
+    loop {
+        let .Some(id) = t.step()? else { fail NotWord.NoBody }
+        if t.nodes[id.to_u64()].tag is .Body {
+            if t.nodes[id.to_u64()].kind is .EmptyTag { return }
+            break
+        }
+        t.complete(id)?
+        t.recycle()
+    }
+    loop {
+        let .Some(id) = t.step()? else { break }
+        t.complete(id)?
+        walk(env, t, rel, mut c, id)
+        if c.deleted.is_empty() { t.recycle() }
+    }
+    while t.step()? is .Some(id) {
+        t.complete(id)?
+        t.recycle()
+    }
+}
+
+fn gather(mut into: Vec<Message>, mut seen: Set<str>, move from: Vec<Message>) {
+    for m in from {
+        if seen.insert("${m.failed}${m.text}") { into.push(Message { failed: m.failed, text: m.text.clone() }) }
+    }
+}
+
+pub fn convert(raw: [u8], options: Options) -> Output fails { zip.Error, xml.Error, NotWord } {
+    let archive = open_archive(raw)?
+    let package = read_relations(part(archive, "_rels/.rels")?)?
+    let main = locate(archive, package, "officeDocument", "", "word/document.xml")
+    if zip.Archive.find(archive, main) is .None { fail NotWord.NoDocument }
+    let rel = read_relations(part(archive, relations_path(main))?)?
+    let (dir, _) = split_path(main)
+    let styles = read_styles(part(archive, locate(archive, rel, "styles", dir, "word/styles.xml"))?)?
+    let numbering = read_numbering(part(archive, locate(archive, rel, "numbering", dir, "word/numbering.xml"))?)?
+    let types = read_types(part(archive, "[Content_Types].xml")?)?
+    let feet = load_story(archive, locate(archive, rel, "footnotes", dir, "word/footnotes.xml"), .Footnote)?
+    let ends = load_story(archive, locate(archive, rel, "endnotes", dir, "word/endnotes.xml"), .Endnote)?
+    let comments = load_story(archive, locate(archive, rel, "comments", dir, "word/comments.xml"), .Comment)?
+
+    let rules: Vec<Rule> = []
+    let bad_rules: Vec<str> = []
+    if !options.raw_text { read_rules(options.style_map, mut rules, mut bad_rules) }
+    if options.embedded_styles && !options.raw_text {
+        let embedded = part(archive, "mammoth/style-map")?
+        read_rules(std.text.from_utf8_lossy(embedded), mut rules, mut bad_rules)
+    }
+    if options.markdown { read_rules(UNDERLINE_RULE, mut rules, mut bad_rules) }
+    if options.default_styles && !options.raw_text { read_rules(DEFAULT_RULES, mut rules, mut bad_rules) }
+
+    let doc = part(archive, main)?
+    let c = Conv.new(doc.len() / 8 + 1024)
+    for id in comments.notes {
+        let key = comments.tree.attr(id, .W, "id") ?? "undefined"
+        c.initials.insert(key, (comments.tree.attr(id, .W, "initials") ?? "").trim())
+    }
+    c.html.raw = options.raw_text
+    c.html.quote_text = options.quote_text
+    let env = Env {
+        archive: move archive, styles: move styles, numbering: move numbering, types: move types, rules: move rules,
+        id_prefix: options.id_prefix.clone(), keep_empty: options.keep_empty,
+        hand_over_pictures: options.hand_over_pictures, markdown: options.markdown, failed_pictures: options.failed_pictures.clone(), limits: limits(),
+    }
+    survey(env, feet, mut c)
+    survey(env, ends, mut c)
+    survey(env, comments, mut c)
+    let tree = Tree.open(doc)
+    walk_body(env, mut tree, rel, mut c)?
+    c.reading = false
+    if !options.raw_text {
+        write_notes(env, feet, ends, mut c)
+        write_comments(env, comments, mut c)
+        c.html.finish()
+    }
+
+    let messages: Vec<Message> = []
+    let seen: Set<str> = Set.new()
+    gather(mut messages, mut seen, std.mem.take(mut c.read_log))
+    for line in bad_rules { if seen.insert("false$line") { messages.push(Message { failed: false, text: line.clone() }) } }
+    if !options.raw_text {
+        gather(mut messages, mut seen, std.mem.take(mut c.conv_log))
+        gather(mut messages, mut seen, std.mem.take(mut c.late_log))
+    }
+    let html = std.mem.take(mut c.html.out)
+    let text = if options.markdown { to_markdown(html.view_of()) } else { std.bytes.Bytes.into_vec(move html) }
+    Output { html: move text, messages: move messages, pictures: std.mem.take(mut c.pictures) }
+}
+
+pub fn convert_or_explain(raw: [u8], options: Options) -> Result<Output, str> {
+    let done = convert(raw, options) catch {
+        NotWord.NoDocument => return .Err("Could not find main document part. Are you sure this is a valid .docx file?"),
+        NotWord.NoBody => return .Err("Could not find the body element: are you sure this is a docx file?"),
+        xml.Error.Truncated { .. } => return .Err("This file holds broken XML: it ends too early"),
+        xml.Error.Malformed { at, fault } => return .Err("This file holds broken XML: $fault at byte $at"),
+        xml.Error.TooLarge { .. } | xml.Error.TooManyAttributes { .. } => return .Err("This file is nested too deeply or has too many attributes"),
+        xml.Error.WrongState { .. } => return .Err("This file holds broken XML"),
+        zip.Error.EntryTooLarge { .. } | zip.Error.AggregateTooLarge { .. } | zip.Error.InflatedTooLarge { .. } | zip.Error.ArchiveTooLarge { .. } | zip.Error.TooManyEntries { .. } => return .Err("This file unpacks to more than the size limit"),
+        zip.Error.Unsupported { .. } => return .Err("This file is encrypted or uses a zip feature that is not supported"),
+        zip.Error.CrcMismatch | zip.Error.SizeMismatch => return .Err("This file is damaged: a part fails its checksum"),
+        _ => return .Err("This file is not a readable zip archive"),
+    }
+    .Ok(move done)
+}

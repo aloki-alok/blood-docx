@@ -1,0 +1,49 @@
+{
+  "name": "blood-docx",
+  "version": "0.1.0",
+  "description": "Word .docx to Markdown and HTML, fast. Same HTML as mammoth, same Markdown layout as markitdown, equations as LaTeX. No dependencies.",
+  "keywords": [
+    "docx",
+    "word",
+    "markdown",
+    "html",
+    "docx-to-markdown",
+    "docx-to-html",
+    "mammoth",
+    "markitdown",
+    "latex",
+    "llm",
+    "rag",
+    "blood"
+  ],
+  "homepage": "https://aloki-alok.github.io/blood-docx/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aloki-alok/blood-docx.git",
+    "directory": "npm"
+  },
+  "bugs": "https://github.com/aloki-alok/blood-docx/issues",
+  "license": "MIT",
+  "author": "Alok Ranjan",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "bin": {
+    "blood-docx": "cli.js"
+  },
+  "browser": {
+    "./files-node.js": "./files-browser.js"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "cli.js",
+    "files-node.js",
+    "files-browser.js",
+    "wasm-inline.js",
+    "LICENSE",
+    "licenses"
+  ],
+  "engines": {
+    "node": ">=20"
+  }
+}

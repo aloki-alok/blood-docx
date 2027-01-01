@@ -1,0 +1,10 @@
+out/
+node_modules/
+__pycache__/
+npm/wasm-inline.js
+npm/LICENSE
+npm/licenses/
+python/LICENSE
+python/licenses/
+rival-rust/target/
+site/dist/

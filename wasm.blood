@@ -1,0 +1,123 @@
+namespace blood_docx
+
+struct Packed { bytes: Vec<u8> }
+struct Opened { archive: zip.Archive }
+
+fn read_u32(b: [u8], at: u64) -> u64 {
+    b[at].to_u64() + b[at + 1].to_u64() * 256 + b[at + 2].to_u64() * 65536 + b[at + 3].to_u64() * 16777216
+}
+
+fn unpack_options(b: [u8]) -> Options {
+    if b.len() < 5 { return Options {} }
+    let prefix_end = 5 + read_u32(b, 1)
+    if prefix_end > b.len() { return Options {} }
+    let map_start = prefix_end + 4
+    if map_start > b.len() { return Options {} }
+    let map_end = map_start + read_u32(b, prefix_end)
+    if map_end > b.len() { return Options {} }
+    let failed_pictures: Vec<u64> = []
+    let at = map_end
+    while at + 4 <= b.len() {
+        failed_pictures.push(read_u32(b, at))
+        at += 4
+    }
+    Options {
+        failed_pictures: move failed_pictures, default_styles: (b[0] & 1) != 0, embedded_styles: (b[0] & 2) != 0, keep_empty: (b[0] & 4) != 0,
+        raw_text: (b[0] & 8) != 0, hand_over_pictures: (b[0] & 16) != 0, quote_text: (b[0] & 32) != 0, markdown: (b[0] & 64) != 0,
+        id_prefix: std.text.from_utf8_lossy(b[5..prefix_end]), style_map: std.text.from_utf8_lossy(b[map_start..map_end]),
+    }
+}
+
+fn push_block(mut out: std.bytes.Bytes, bytes: [u8]) {
+    out.push_u32_le(bytes.len().to_u32())
+    out.push_bytes(bytes)
+}
+
+fn pack(status: u8, o: Output) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(o.html.len() + 64)
+    out.push_byte(status)
+    push_block(mut out, o.html)
+    out.push_u32_le(o.messages.len().to_u32())
+    for m in o.messages {
+        out.push_byte(if m.failed { 1 } else { 0 })
+        push_block(mut out, std.bytes.of_str(m.text))
+    }
+    out.push_u32_le(o.pictures.len().to_u32())
+    for p in o.pictures {
+        out.push_byte(if p.linked { 1 } else { 0 })
+        push_block(mut out, std.bytes.of_str(p.path))
+        push_block(mut out, std.bytes.of_str(p.kind))
+        push_block(mut out, std.bytes.of_str(p.alt))
+    }
+    move out
+}
+
+fn refused(text: str) -> Vec<u8> {
+    let o = Output { html: [], messages: [Message { failed: true, text: text.clone() }], pictures: [] }
+    std.bytes.Bytes.into_vec(pack(1, o))
+}
+
+fn run_packed(raw: [u8], options: Options) -> Vec<u8> {
+    match convert_or_explain(raw, options) {
+        .Ok(done) => std.bytes.Bytes.into_vec(pack(0, done)),
+        .Err(reason) => refused(reason),
+    }
+}
+
+fn read_part(archive: zip.Archive, path: [u8]) -> Vec<u8> {
+    let name = std.text.from_utf8_lossy(path)
+    let bytes = zip.Archive.bytes(archive, name, limits()) catch { _ => return [0] }
+    let out = std.bytes.Bytes.with_capacity(bytes.len() + 1)
+    out.push_byte(1)
+    out.push_bytes(bytes)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+fn keep(move bytes: Vec<u8>) -> u64 {
+    match std.hot.try_box_new(Packed { bytes }) {
+        .Ok(handle) => handle,
+        .Err(_) => 0,
+    }
+}
+
+@export("docx_open")
+pub fn docx_open(raw: [u8]) -> u64 {
+    let archive = open_archive(raw) catch { _ => return 0 }
+    match std.hot.try_box_new(Opened { archive: move archive }) {
+        .Ok(handle) => handle,
+        .Err(_) => 0,
+    }
+}
+
+@export("docx_part")
+pub fn docx_part(opened: u64, path: [u8]) -> u64 {
+    keep(std.hot.try_with_box(opened) { o: Opened => read_part(o.archive, path) } ?? [0])
+}
+
+@export("docx_close")
+pub fn docx_close(opened: u64) {
+    let _ = std.hot.try_box_drop<Opened>(opened)
+}
+
+@export("docx_convert")
+pub fn docx_convert(raw: [u8], options: [u8]) -> u64 {
+    keep(run_packed(raw, unpack_options(options)))
+}
+
+@export("docx_size")
+pub fn docx_size(handle: u64) -> u64 {
+    std.hot.try_with_box(handle) { p: Packed => p.bytes.len() } ?? 0
+}
+
+@export("docx_read")
+pub fn docx_read(handle: u64, mut out: [u8]) {
+    let _ = std.hot.try_with_box(handle) { p: Packed =>
+        let n = if p.bytes.len() < out.len() { p.bytes.len() } else { out.len() }
+        for i in 0..n { out[i] = p.bytes[i] }
+    }
+}
+
+@export("docx_free")
+pub fn docx_free(handle: u64) {
+    let _ = std.hot.try_box_drop<Packed>(handle)
+}

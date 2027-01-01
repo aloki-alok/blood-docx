@@ -1,0 +1,8 @@
+Package {
+    name: "blood_docx"
+    version: "0.1.0"
+    toolchain: "0.0.30"
+    entry: "blood_docx.main"
+    ffi: Ffi { symbols: ["docx_convert", "docx_part", "docx_open", "docx_close", "docx_size", "docx_read", "docx_free"] }
+    deps: [Dep { name: "xml", source: .Blood }, Dep { name: "zip", source: .Blood }]
+}
