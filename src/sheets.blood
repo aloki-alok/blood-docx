@@ -9,7 +9,12 @@ const MOST_CELLS: u64 = 4_000_000
 
 enum Value { Shared { index: u64 }, Own { text: str } }
 
-struct Filled { row: u64, column: u64, value: Value }
+@derive(Copy)
+struct Filled { row: u32, column: u32, at: u32, size: u32 }
+
+const SHARED: u32 = 0xFFFF_FFFF
+
+struct Cells { filled: Vec<Filled>, own: std.bytes.Bytes }
 
 struct Book { strings: Vec<str>, formats: Vec<NumberFormat>, styles: Vec<u64>, from_1904: bool }
 
@@ -199,15 +204,19 @@ fn read_cell(book: Book, mut r: Reader, e: Element, mut unshown: u64) -> Value f
     Value.Own { text: shown_value(book, kind, style, move text) }
 }
 
-fn text_of_value(book: Book, cell: Filled) -> view str {
-    match cell.value {
-        .Shared { index } => book.strings[index],
-        .Own { text } => text,
+fn Cells.empty() -> Cells { Cells { filled: [], own: std.bytes.Bytes.new() } }
+
+fn Cells.write(c: Cells, book: Book, cell: Filled, mut w: Writer) {
+    if cell.size == SHARED {
+        w.cell(book.strings[cell.at.to_u64()])
+    } else {
+        let from = cell.at.to_u64()
+        w.cell(short_text(c.own.view_range(from, from + cell.size.to_u64())))
     }
 }
 
-fn read_cells(book: Book, mut r: Reader, mut unshown: u64, mut w: Writer) -> Vec<Filled> fails { xml.Error, zip.Error } {
-    let cells: Vec<Filled> = []
+fn read_cells(book: Book, mut r: Reader, mut unshown: u64, mut w: Writer) -> Cells fails { xml.Error, zip.Error } {
+    let cells = Cells.empty()
     let held: u64 = 0
     let row: u64 = 0
     while r.child()? is .Some(line) {
@@ -221,14 +230,25 @@ fn read_cells(book: Book, mut r: Reader, mut unshown: u64, mut w: Writer) -> Vec
             column = place.column
             let value = read_cell(book, mut r, e, mut unshown)?
             if place.row > LAST_ROW || place.column > LAST_COLUMN { continue }
-            let cell = Filled { row: place.row, column: place.column, value: move value }
-            if text_of_value(book, cell).is_empty() { continue }
-            held += text_of_value(book, cell).len() + LEAST_CELL_BYTES
-            if held > w.room_left() || cells.len() >= MOST_CELLS {
-                w.overflow = true
-                return []
+            let size = match value {
+                .Shared { index } => book.strings[index].len(),
+                .Own { text } => text.len(),
             }
-            cells.push(move cell)
+            if size == 0 { continue }
+            held += size + LEAST_CELL_BYTES
+            if held > w.room_left() || cells.filled.len() >= MOST_CELLS {
+                w.overflow = true
+                return Cells.empty()
+            }
+            let (at, stored) = match value {
+                .Shared { index } => (index.to_u32(), SHARED),
+                .Own { text } => {
+                    let from = cells.own.len()
+                    cells.own.push_str(text)
+                    (from.to_u32(), size.to_u32())
+                },
+            }
+            cells.filled.push(Filled { row: place.row.to_u32(), column: place.column.to_u32(), at, size: stored })
         }
     }
     move cells
@@ -239,7 +259,7 @@ fn small_row(given: Option<str>, fallback: u64) -> u64 {
     std.num.min(std.num.parse_u64(text) ?? fallback, LAST_ROW + 1)
 }
 
-fn position(cell: Filled) -> u64 { cell.row * (LAST_COLUMN + 1) + cell.column }
+fn position(cell: Filled) -> u64 { cell.row.to_u64() * (LAST_COLUMN + 1) + cell.column.to_u64() }
 
 fn in_order(cells: Vec<Filled>) -> bool {
     for i in 1..cells.len() { if position(cells[i - 1]) >= position(cells[i]) { return false } }
@@ -258,17 +278,17 @@ fn sorted_order(cells: Vec<Filled>) -> Vec<u64> {
     move order
 }
 
-fn write_grid(book: Book, cells: Vec<Filled>, order: Vec<u64>, mut w: Writer) {
-    let top = cells[order[0]].row
-    let height = cells[order[order.len() - 1]].row - top + 1
-    let left = cells[order[0]].column
+fn write_grid(book: Book, cells: Cells, order: Vec<u64>, mut w: Writer) {
+    let top = cells.filled[order[0]].row.to_u64()
+    let height = cells.filled[order[order.len() - 1]].row.to_u64() - top + 1
+    let left = cells.filled[order[0]].column.to_u64()
     let right = left
-    for cell in cells {
-        left = std.num.min(left, cell.column)
-        right = std.num.max(right, cell.column)
+    for cell in cells.filled {
+        left = std.num.min(left, cell.column.to_u64())
+        right = std.num.max(right, cell.column.to_u64())
     }
     let width = right - left + 1
-    if width * height > cells.len() * CELLS_PER_VALUE + FREE_CELLS { write_addresses(book, cells, order, mut w); return }
+    if width * height > cells.filled.len() * CELLS_PER_VALUE + FREE_CELLS { write_addresses(book, cells, order, mut w); return }
 
     w.table()
     let at: u64 = 0
@@ -276,10 +296,10 @@ fn write_grid(book: Book, cells: Vec<Filled>, order: Vec<u64>, mut w: Writer) {
     while at < order.len() && !w.overflow {
         w.row()
         let column: u64 = 0
-        while at < order.len() && cells[order[at]].row == row {
-            let cell = cells[order[at]]
-            while column < cell.column - left { w.cell(""); column += 1 }
-            w.cell(text_of_value(book, cell))
+        while at < order.len() && cells.filled[order[at]].row.to_u64() == row {
+            let cell = cells.filled[order[at]]
+            while column < cell.column.to_u64() - left { w.cell(""); column += 1 }
+            cells.write(book, cell, mut w)
             column += 1
             at += 1
         }
@@ -306,7 +326,7 @@ fn column_name(column: u64) -> str {
     std.bytes.Bytes.into_str_lossy(move out)
 }
 
-fn write_addresses(book: Book, cells: Vec<Filled>, order: Vec<u64>, mut w: Writer) {
+fn write_addresses(book: Book, cells: Cells, order: Vec<u64>, mut w: Writer) {
     w.table()
     w.row()
     w.cell("Cell")
@@ -314,10 +334,10 @@ fn write_addresses(book: Book, cells: Vec<Filled>, order: Vec<u64>, mut w: Write
     w.end_row()
     for i in order {
         if w.overflow { break }
-        let cell = cells[i]
+        let cell = cells.filled[i]
         w.row()
-        w.cell("${column_name(cell.column)}${cell.row}")
-        w.cell(text_of_value(book, cell))
+        w.cell("${column_name(cell.column.to_u64())}${cell.row}")
+        cells.write(book, cell, mut w)
         w.end_row()
     }
     w.end_table()
@@ -339,7 +359,7 @@ fn write_sheet(book: Book, name: str, move part: Part, mut messages: Vec<Message
 fn sheet_into(book: Book, name: str, mut r: Reader, mut messages: Vec<Message>, mut w: Writer) fails { xml.Error, zip.Error } {
     let .Some(root) = r.child()? else { return }
     if !r.is(root, "worksheet") && !r.is(root, "macrosheet") { return }
-    let cells: Vec<Filled> = []
+    let cells = Cells.empty()
     let unshown: u64 = 0
     while r.child()? is .Some(section) {
         if r.is(section, "sheetData") { cells = read_cells(book, mut r, mut unshown, mut w)? } else { r.skip()? }
@@ -347,9 +367,9 @@ fn sheet_into(book: Book, name: str, mut r: Reader, mut messages: Vec<Message>, 
     if w.overflow { return }
     if unshown > 0 { warn(mut messages, "Sheet \"$name\": $unshown cells hold a shared formula with no saved value and show nothing") }
     w.heading(2, [Span { text: name.clone(), href: "" }])
-    if cells.len() == 0 { return }
+    if cells.filled.len() == 0 { return }
     let order: Vec<u64> = []
-    if in_order(cells) { for i in 0..cells.len() { order.push(i) } } else { order = sorted_order(cells) }
+    if in_order(cells.filled) { for i in 0..cells.filled.len() { order.push(i) } } else { order = sorted_order(cells.filled) }
     write_grid(book, cells, order, mut w)
 }
 
