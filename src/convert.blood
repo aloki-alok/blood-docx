@@ -201,7 +201,7 @@ pub fn convert(raw: [u8], options: Options) -> Output fails { zip.Error, xml.Err
     let package = read_relations(part(archive, "_rels/.rels")?)?
     let main = locate(archive, package, "officeDocument", "", "word/document.xml")
     if main != "word/document.xml" || zip.Archive.find(archive, main) is .None {
-        if find_office(archive, main)? is .Some(found) { return convert_office(archive, found, options)? }
+        if find_office(archive, main)? is .Some(found) { return convert_office(move archive, found, options)? }
     }
     if zip.Archive.find(archive, main) is .None { fail NotWord.NoDocument }
     let rel = read_relations(part(archive, relations_path(main))?)?

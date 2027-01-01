@@ -5,6 +5,17 @@ pub enum Kind { Sheets, Slides }
 
 pub struct Found { pub kind: Kind, pub main: str }
 
+const MOST_UNPACKED: u64 = 1_073_741_824
+
+pub struct Package { archive: zip.Archive, priv spent: u64 }
+
+pub fn Package.take(mut p: Package, path: str) -> Vec<u8> fails { zip.Error, NotWord } {
+    let bytes = part(p.archive, path)?
+    p.spent += bytes.len()
+    if p.spent > MOST_UNPACKED { fail NotWord.TooLarge }
+    move bytes
+}
+
 pub fn find_office(archive: zip.Archive, main: str) -> Option<Found> fails { zip.Error, xml.Error, NotWord } {
     let candidates: Vec<str> = [main.clone(), "xl/workbook.xml", "ppt/presentation.xml"]
     let path = ""
@@ -20,12 +31,13 @@ pub fn find_office(archive: zip.Archive, main: str) -> Option<Found> fails { zip
     .None
 }
 
-pub fn convert_office(archive: zip.Archive, found: Found, options: Options) -> Output fails { zip.Error, xml.Error, NotWord } {
+pub fn convert_office(move archive: zip.Archive, found: Found, options: Options) -> Output fails { zip.Error, xml.Error, NotWord } {
     let format = if options.raw_text { Format.Text } else if options.markdown { Format.Markdown } else { Format.Html }
     let w = Writer.new(format)
+    let package = Package { archive: move archive, spent: 0 }
     match found.kind {
-        .Sheets => write_sheets(archive, found.main, mut w)?,
-        .Slides => { fail NotWord.NoDocument },
+        .Sheets => write_sheets(mut package, found.main, mut w)?,
+        .Slides => write_slides(move package, found.main, mut w)?,
     }
     if w.overflow { fail NotWord.TooLarge }
     Output { html: Writer.finish(move w), messages: [], pictures: [] }
@@ -46,8 +58,8 @@ pub fn resolve_target(base: str, target: str) -> str {
     std.text.join(pieces, "/")
 }
 
-pub fn related(archive: zip.Archive, path: str) -> Relations fails { zip.Error, xml.Error } {
-    read_relations(part(archive, relations_path(path))?)?
+pub fn related(mut package: Package, path: str) -> Relations fails { zip.Error, xml.Error, NotWord } {
+    read_relations(package.take(relations_path(path))?)?
 }
 
 pub fn target_of(rel: Relations, path: str, id: str) -> str {

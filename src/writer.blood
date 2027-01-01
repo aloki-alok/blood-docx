@@ -132,7 +132,7 @@ priv fn Writer.end_lists(mut w: Writer, depth: u64) {
 
 pub fn Writer.item(mut w: Writer, level: u64, ordered: bool, spans: Vec<Span>) {
     if w.format == .Markdown && w.last != .Nothing { w.out.push_str(if w.last == .Block { "\n\n" } else { "\n" }) }
-    let depth = std.num.min(level, 8) + 1
+    let depth = std.num.min(std.num.min(level, 8), w.lists.len()) + 1
     w.end_lists(depth)
     let sibling = w.lists.len() == depth
     if sibling && w.lists[depth - 1] != ordered {
@@ -237,7 +237,10 @@ pub fn Writer.picture(mut w: Writer, alt: str, source: str) {
     if w.format != .Text { w.last = .Block }
 }
 
+pub fn Writer.close_lists(mut w: Writer) { w.end_lists(0) }
+
 pub fn Writer.slide(mut w: Writer, number: u64) {
+    if w.format == .Markdown && (w.last == .Slide || w.last == .Lead) { w.out.push_byte('\n') }
     w.separate()
     if w.format == .Text { return }
     w.out.push_str("<!-- Slide number: $number -->")

@@ -169,9 +169,12 @@ fn read_cell(book: Book, mut r: Reader, e: xml.Token) -> Value fails { xml.Error
         }
     }
     if kind == "inlineStr" { return Value.Own { text: move inline } }
-    let .Some(text) = saved else {
-        return Value.Own { text: if formula.is_empty() { "" } else { "=$formula" } }
+    let unsaved = match saved {
+        .Some(found) => found.is_empty() && kind != "str",
+        .None => true,
     }
+    if unsaved && !formula.is_empty() { return Value.Own { text: "=$formula" } }
+    let .Some(text) = saved else { return Value.Own { text: "" } }
     if kind == "s" {
         let index = std.num.parse_u64(text.trim()) ?? book.strings.len()
         if index < book.strings.len() { return Value.Shared { index } }
@@ -359,17 +362,17 @@ fn read_workbook(raw: [u8], mut book: Book) -> Vec<Tab> fails { xml.Error } {
     move tabs
 }
 
-pub fn write_sheets(archive: zip.Archive, main: str, mut w: Writer) fails { zip.Error, xml.Error } {
-    let rel = related(archive, main)?
+pub fn write_sheets(mut package: Package, main: str, mut w: Writer) fails { zip.Error, xml.Error, NotWord } {
+    let rel = related(mut package, main)?
     let book = Book { strings: [], formats: [], styles: [], from_1904: false }
-    let tabs = read_workbook(part(archive, main)?, mut book)?
-    book.strings = read_strings(part(archive, target_of_kind(rel, main, "/sharedStrings"))?)?
-    read_styles_of(part(archive, target_of_kind(rel, main, "/styles"))?, mut book)?
+    let tabs = read_workbook(package.take(main)?, mut book)?
+    book.strings = read_strings(package.take(target_of_kind(rel, main, "/sharedStrings"))?)?
+    read_styles_of(package.take(target_of_kind(rel, main, "/styles"))?, mut book)?
     let seen: Set<str> = Set.new()
     for tab in tabs {
         if w.overflow { break }
         let path = target_of(rel, main, tab.link)
         if !seen.insert(path.clone()) { continue }
-        write_sheet(book, tab.name, part(archive, path)?, mut w)?
+        write_sheet(book, tab.name, package.take(path)?, mut w)?
     }
 }

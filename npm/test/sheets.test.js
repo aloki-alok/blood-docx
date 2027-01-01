@@ -32,7 +32,7 @@ test("a pipe, a line break and an encoded control character stay inside their ce
 });
 
 test("booleans, errors and the saved value of a formula", async () => {
-  const cells = ['<c t="b"><v>1</v></c>', '<c t="b"><v>0</v></c>', '<c t="e"><v>#DIV/0!</v></c>', '<c><f>1+1</f><v>2</v></c>', '<c t="str"><f>A1</f><v>word</v></c>', "<c><f>SUM(A1:A2)</f></c>"];
+  const cells = ['<c t="b"><v>1</v></c>', '<c t="b"><v>0</v></c>', '<c t="e"><v>#DIV/0!</v></c>', '<c><f>1+1</f><v>2</v></c>', '<c t="str"><f>A1</f><v>word</v></c>', "<c><f>SUM(A1:A2)</f><v></v></c>"];
   assert.match(await markdown(one(row(...cells))), /\| TRUE \| FALSE \| #DIV\/0! \| 2 \| word \| =SUM\(A1:A2\) \|/);
 });
 

@@ -1,0 +1,74 @@
+"use strict";
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const { convertToMarkdown, convertToHtml, extractRawText } = require("..");
+const { pptx, paragraph, shape, frame, table, P } = require("./office.js");
+
+const markdown = async (buffer) => (await convertToMarkdown({ buffer })).value;
+const level = (n) => `<a:pPr lvl="${n}"/>`;
+
+test("a slide is its number, its title as a heading, and its bullets nested", async () => {
+  const file = pptx([shape(paragraph("one") + paragraph("two", level(1)) + paragraph("three"), "") + shape(paragraph("The title"), "title")]);
+  assert.equal(await markdown(file), "<!-- Slide number: 1 -->\n# The title\n* one\n  + two\n* three");
+  assert.equal((await convertToHtml({ buffer: file })).value,
+    "<!-- Slide number: 1 --><h1>The title</h1><ul><li>one<ul><li>two</li></ul></li><li>three</li></ul>");
+  assert.equal((await extractRawText({ buffer: file })).value, "The title\n\none\n\ntwo\n\nthree");
+});
+
+test("slides follow the order in the presentation, not their file names", async () => {
+  const file = pptx([
+    { shapes: shape(paragraph("second"), "title"), at: 2 },
+    { shapes: shape(paragraph("first"), "title"), at: 1, hidden: true },
+    { shapes: "", at: 3 },
+    { shapes: "", at: 4 },
+  ]);
+  assert.equal(await markdown(file), "<!-- Slide number: 1 -->\n# first\n\n<!-- Slide number: 2 -->\n# second\n\n<!-- Slide number: 3 -->\n\n<!-- Slide number: 4 -->");
+});
+
+test("a text box is plain paragraphs unless it asks for bullets", async () => {
+  const numbered = '<a:pPr><a:buAutoNum type="arabicPeriod"/></a:pPr>';
+  const file = pptx([shape(paragraph("plain") + '<a:p><a:r><a:t>a</a:t></a:r><a:br/><a:r><a:t>b_c</a:t></a:r></a:p>' + paragraph("x", numbered) + paragraph("y", numbered)) + shape(paragraph("sub"), "subTitle") + shape(paragraph("none", "<a:pPr><a:buNone/></a:pPr>"), "body")]);
+  assert.equal(await markdown(file), "<!-- Slide number: 1 -->\nplain\n\na  \nb\\_c\n\n1. x\n2. y\n\nsub\n\nnone");
+});
+
+test("tables, grouped shapes and fields are read, and links keep safe addresses", async () => {
+  const linked = '<a:p><a:r><a:rPr><a:hlinkClick r:id="l"/></a:rPr><a:t>site</a:t></a:r><a:r><a:t> and </a:t></a:r><a:r><a:rPr><a:hlinkClick r:id="j"/></a:rPr><a:t>not this</a:t></a:r><a:fld id="f" type="slidenum"><a:t> 7</a:t></a:fld></a:p>';
+  const file = pptx([{
+    shapes: table([["h1", "h2"], ["a|b", ""]]) + `<p:grpSp><p:nvGrpSpPr/><p:grpSp>${shape(paragraph("deep"))}</p:grpSp>${shape(linked)}</p:grpSp>`,
+    links: [["l", "hyperlink", "https://example.com/a", "External"], ["j", "hyperlink", "javascript:alert(1)", "External"]],
+  }]);
+  assert.equal(await markdown(file), "<!-- Slide number: 1 -->\n| h1 | h2 |\n| --- | --- |\n| a\\|b |  |\n\ndeep\n\n[site](https://example.com/a) and not this 7");
+  assert.doesNotMatch((await convertToHtml({ buffer: file })).value, /javascript/);
+});
+
+test("speaker notes follow the slide under their own heading", async () => {
+  const file = pptx([{ shapes: shape(paragraph("t"), "title"), notes: paragraph("say this") + paragraph("and this") }, { shapes: "", notes: "<a:p/>" }]);
+  assert.equal(await markdown(file), "<!-- Slide number: 1 -->\n# t\n\n### Notes:\nsay this\n\nand this\n\n<!-- Slide number: 2 -->");
+});
+
+test("a picture with alt text is kept, one without says nothing", async () => {
+  const picture = (descr) => `<p:pic><p:nvPicPr><p:cNvPr id="3" name="Picture 2" descr="${descr}"/></p:nvPicPr><p:blipFill/><p:spPr/></p:pic>`;
+  assert.equal(await markdown(pptx([picture("a [red]\ncat") + picture("")])), "<!-- Slide number: 1 -->\n![a  red  cat](Picture2.jpg)");
+});
+
+const points = (values) => values.map((v, i) => `<c:pt idx="${i}"><c:v>${v}</c:v></c:pt>`).join("");
+const chart = `<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart><c:title><c:tx><c:rich><a:p><a:r><a:t>Sales</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:barChart><c:ser><c:tx><c:strRef><c:f>S!B1</c:f><c:strCache>${points(["2026"])}</c:strCache></c:strRef></c:tx><c:cat><c:strRef><c:f>S!A2:A3</c:f><c:strCache>${points(["East", "West"])}</c:strCache></c:strRef></c:cat><c:val><c:numRef><c:f>S!B2:B3</c:f><c:numCache><c:formatCode>0%</c:formatCode>${points(["0.5", "0.25"])}</c:numCache></c:numRef></c:val></c:ser></c:barChart><c:valAx><c:title><c:tx><c:rich><a:p><a:r><a:t>axis</a:t></a:r></a:p></c:rich></c:tx></c:title></c:valAx></c:plotArea></c:chart></c:chartSpace>`;
+
+test("a chart shows its title and saved data as a table", async () => {
+  const file = pptx([{
+    shapes: frame('<c:chart xmlns:c="urn:c" r:id="c"/>'),
+    links: [["c", "chart", "../charts/chart1.xml"]],
+  }], { parts: { "ppt/charts/chart1.xml": chart } });
+  assert.equal(await markdown(file), "<!-- Slide number: 1 -->\n### Chart: Sales\n| Category | 2026 |\n| --- | --- |\n| East | 50% |\n| West | 25% |");
+});
+
+test("the words inside a diagram are read", async () => {
+  const data = `<dgm:dataModel xmlns:dgm="urn:d" xmlns:a="urn:a"><dgm:ptLst><dgm:pt type="doc"><dgm:t><a:p/></dgm:t></dgm:pt><dgm:pt><dgm:t><a:bodyPr/><a:p><a:r><a:t>plan</a:t></a:r></a:p></dgm:t></dgm:pt><dgm:pt type="pres"><dgm:t><a:p><a:r><a:t>layout</a:t></a:r></a:p></dgm:t></dgm:pt><dgm:pt><dgm:t><a:p><a:r><a:t>ship</a:t></a:r></a:p></dgm:t></dgm:pt></dgm:ptLst></dgm:dataModel>`;
+  const file = pptx([{ shapes: frame('<dgm:relIds xmlns:dgm="urn:d" r:dm="d"/>'), links: [["d", "diagramData", "../diagrams/data1.xml"]] }], { parts: { "ppt/diagrams/data1.xml": data } });
+  assert.equal(await markdown(file), "<!-- Slide number: 1 -->\n* plan\n* ship");
+});
+
+test("an alternate shape is read once", async () => {
+  const both = `<mc:AlternateContent><mc:Choice Requires="x">${shape(paragraph("new"))}</mc:Choice><mc:Fallback>${shape(paragraph("old"))}</mc:Fallback></mc:AlternateContent>`;
+  assert.equal(await markdown(pptx([both])), "<!-- Slide number: 1 -->\nnew");
+});

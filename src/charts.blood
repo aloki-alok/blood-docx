@@ -1,0 +1,164 @@
+namespace blood_docx
+
+const FREE_POINTS: u64 = 10_000
+const CELLS_PER_POINT: u64 = 8
+
+struct Point { index: u64, value: str }
+
+struct Series { name: str, categories: Vec<Point>, values: Vec<Point> }
+
+fn read_points(mut r: Reader, mut out: Vec<Point>) fails { xml.Error } {
+    let code = "General"
+    let format = read_format(code)
+    let numeric = false
+    let depth: u64 = 1
+    while depth > 0 {
+        let .Some(e) = r.child()? else { depth -= 1; continue }
+        if r.is(e, "formatCode") {
+            code = r.text()?
+            format = read_format(code)
+        } else if r.is(e, "pt") {
+            let index = small_number(r.attr(e, "idx") ?? "0", 0)
+            let text = ""
+            while r.child()? is .Some(v) {
+                if r.is(v, "v") { text = r.text()? } else { r.skip()? }
+            }
+            if numeric {
+                if read_decimal(text) is .Some(d) { text = format.show(d, false) }
+            }
+            out.push(Point { index, value: move text })
+        } else {
+            if r.is(e, "numRef") || r.is(e, "numLit") { numeric = true }
+            if r.is(e, "lvl") && out.len() > 0 {
+                r.skip()?
+            } else {
+                depth += 1
+            }
+        }
+    }
+}
+
+fn read_label(mut r: Reader) -> str fails { xml.Error } {
+    let out = std.bytes.Bytes.new()
+    let depth: u64 = 1
+    while depth > 0 {
+        let .Some(e) = r.child()? else { depth -= 1; continue }
+        if r.is(e, "t") || r.is(e, "v") {
+            if out.len() > 0 && r.is(e, "v") { out.push_byte(' ') }
+            r.text_into(mut out)?
+        } else if r.is(e, "f") {
+            r.skip()?
+        } else {
+            depth += 1
+        }
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+fn read_series(mut r: Reader) -> Series fails { xml.Error } {
+    let s = Series { name: "", categories: [], values: [] }
+    while r.child()? is .Some(e) {
+        if r.is(e, "tx") {
+            s.name = read_label(mut r)?
+        } else if r.is(e, "cat") || r.is(e, "xVal") {
+            read_points(mut r, mut s.categories)?
+        } else if r.is(e, "val") || r.is(e, "yVal") {
+            read_points(mut r, mut s.values)?
+        } else {
+            r.skip()?
+        }
+    }
+    move s
+}
+
+fn chart_rows(all: Vec<Series>) -> Vec<Vec<str>> {
+    let indexes: Vec<u64> = []
+    let points: u64 = 0
+    for s in all {
+        for p in s.categories { indexes.push(p.index) }
+        for p in s.values { indexes.push(p.index) }
+        points += s.values.len() + 1
+    }
+    indexes.sort()
+    let places: Map<u64, u64> = Map.new()
+    let ordered: Vec<u64> = []
+    for index in indexes {
+        if !places.contains(index) {
+            places.insert(index, ordered.len())
+            ordered.push(index)
+        }
+    }
+    let rows: Vec<Vec<str>> = []
+    if all.len() == 0 { return move rows }
+    let categories: Map<u64, str> = Map.new()
+    for s in all {
+        for p in s.categories { if !categories.contains(p.index) { categories.insert(p.index, p.value.clone()) } }
+    }
+    let header: Vec<str> = ["Category"]
+    if all.len() * ordered.len() > points * CELLS_PER_POINT + FREE_POINTS {
+        header.push("Series")
+        header.push("Value")
+        rows.push(move header)
+        for s in all {
+            for p in s.values { rows.push([categories.get_cloned(p.index) ?? "", s.name.clone(), p.value.clone()]) }
+        }
+        return move rows
+    }
+    for s in all { header.push(s.name.clone()) }
+    rows.push(move header)
+    for index in ordered {
+        let row: Vec<str> = Vec.filled(all.len() + 1, "")
+        row[0] = categories.get_cloned(index) ?? ""
+        rows.push(move row)
+    }
+    for column in 0..all.len() {
+        for p in all[column].values {
+            if places.lookup(p.index) is .Some(at) { rows[at + 1][column + 1] = p.value.clone() }
+        }
+    }
+    move rows
+}
+
+pub fn read_chart(raw: [u8]) -> Block fails { xml.Error } {
+    let title = ""
+    let all: Vec<Series> = []
+    if raw.len() > 0 {
+        let r = Reader.open(raw)
+        let depth: u64 = if r.child()? is .Some(_) { 1 } else { 0 }
+        while depth > 0 {
+            let .Some(e) = r.child()? else { depth -= 1; continue }
+            if r.is(e, "ser") {
+                all.push(read_series(mut r)?)
+            } else if r.is(e, "title") && depth == 2 {
+                title = read_label(mut r)?
+            } else if r.is(e, "chart") || r.is(e, "plotArea") || r.is(e, "AlternateContent") || r.is(e, "Fallback") || r.name(e).ends_with("Chart") {
+                depth += 1
+            } else {
+                r.skip()?
+            }
+        }
+    }
+    Block.Graph { title: move title, rows: chart_rows(all) }
+}
+
+fn read_node(mut r: Reader, rel: Relations, mut blocks: Vec<Block>) fails { xml.Error } {
+    while r.child()? is .Some(e) {
+        if !r.is(e, "t") { r.skip()?; continue }
+        let lines: Vec<Line> = []
+        read_body(mut r, rel, mut lines)?
+        for line in lines { blocks.push(Block.Text { line: line.duplicate(), bulleted: true }) }
+    }
+}
+
+pub fn read_diagram(raw: [u8], rel: Relations, mut blocks: Vec<Block>) fails { xml.Error } {
+    if raw.len() == 0 { return }
+    let r = Reader.open(raw)
+    let .Some(_) = r.child()? else { return }
+    while r.child()? is .Some(section) {
+        if !r.is(section, "ptLst") { r.skip()?; continue }
+        while r.child()? is .Some(point) {
+            let kind = r.attr(point, "type") ?? "node"
+            if r.is(point, "pt") && (kind == "node" || kind == "asst") { read_node(mut r, rel, mut blocks)? } else { r.skip()? }
+        }
+    }
+}
