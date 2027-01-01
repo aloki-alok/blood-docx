@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "blood-docx"
-version = "0.1.0"
+version = "0.2.0"
 description = "Word .docx to Markdown and HTML, fast. Same Markdown layout as markitdown, same HTML as mammoth, equations as LaTeX."
 readme = "README.md"
 requires-python = ">=3.10"

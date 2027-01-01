@@ -1,6 +1,6 @@
 {
   "name": "blood-docx",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Word .docx to Markdown and HTML, fast. Same HTML as mammoth, same Markdown layout as markitdown, equations as LaTeX. No dependencies.",
   "keywords": [
     "docx",
