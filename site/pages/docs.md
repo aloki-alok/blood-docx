@@ -72,7 +72,7 @@ import { convertToMarkdown } from "blood-docx";
 const { value } = await convertToMarkdown({ arrayBuffer: await file.arrayBuffer() });
 ```
 
-The download is 196 KB gzipped. It needs Chrome 103, Firefox 113, Safari 16.4 or newer.
+The download is 215 KB gzipped. It needs Chrome 103, Firefox 113, Safari 16.4 or newer.
 
 ## What comes out of each file
 

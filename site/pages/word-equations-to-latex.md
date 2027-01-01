@@ -26,9 +26,9 @@ KaTeX, MathJax, Jupyter, Obsidian and GitHub all read this, and so do language m
 
 | | blood-docx | markitdown 0.1.10 |
 |---|---|---|
-| Equations KaTeX accepts | 154 | 106 |
+| Equations KaTeX accepts | 154 | 108 |
 | Equations KaTeX refuses | 0 | 2 |
-| Files where no equation came out | 1 | 8 |
+| Files where no equation came out | 1 | 7 |
 
 - The one file without equations has broken XML, and blood-docx refuses it.
 - In 21 of markitdown's equations the underscore is escaped, so `x_{i}` turns into `x\_{i}`. KaTeX accepts that, but shows an underscore instead of a subscript.

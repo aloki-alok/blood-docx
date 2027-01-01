@@ -36,7 +36,7 @@ I ran both on 1,817 Word files from the test suites of mammoth, LibreOffice, Apa
 
 The 59 differ for these reasons:
 
-- **38 have equations.** markitdown escapes the underscore of a subscript, which breaks the LaTeX. It writes no equation at all in 8 of 46 files. See [Word equations to LaTeX](../word-equations-to-latex/).
+- **38 have equations.** markitdown escapes the underscore of a subscript, which breaks the LaTeX. It writes no equation at all in 7 of 46 files. See [Word equations to LaTeX](../word-equations-to-latex/).
 - **18 have a space or line break inside bold or italic,** as in the table above.
 - **3 are rare cases:** double strikeout, a deleted paragraph mark in a footnote, and a picture with an unusual file name.
 

@@ -1,10 +1,10 @@
 ---
 title: A faster mammoth: Word to HTML with the same output
-description: blood-docx gives the same HTML as mammoth on 1,805 of 1,834 Word files, about 15 times faster in Node.js. What to change, and what is missing.
+description: blood-docx gives the same HTML as mammoth on 1,805 of 1,834 Word files, about 13 times faster in Node.js. What to change, and what is missing.
 ---
 # A faster mammoth, with the same HTML
 
-For Word files, blood-docx gives the same HTML as [mammoth](https://github.com/mwilliamson/mammoth.js), about 15 times faster in Node.js. It also reads .xlsx, .xlsm and .pptx, which mammoth does not. Change the `require` line:
+For Word files, blood-docx gives the same HTML as [mammoth](https://github.com/mwilliamson/mammoth.js), about 13 times faster in Node.js. It also reads .xlsx, .xlsm and .pptx, which mammoth does not. Change the `require` line:
 
 ```js
 const mammoth = require("blood-docx");
@@ -29,8 +29,7 @@ I ran both npm packages on 1,834 Word files and compared the HTML and every warn
 | Different HTML | 1 |
 
 - The one different file stores its file names in a rare zip field that blood-docx ignores.
-- I also made 9,000 random documents, and 8,953 gave the same HTML. The other 47 mix things Word rarely writes.
-- mammoth's own test file for its public functions has 51 tests, and 44 pass. The other 7 test the missing functions and the wording of one warning.
+- I also made 9,000 random documents, and 8,945 gave the same HTML. The other 55 mix things Word rarely writes.
 - mammoth for Python differs from mammoth for JavaScript on a few files, and blood-docx follows JavaScript. Against the Python one, 1,776 of 1,817 files give the same HTML.
 
 Times per file and memory are in the [benchmarks](../benchmarks/).
@@ -46,5 +45,5 @@ Times per file and memory are in the [benchmarks](../benchmarks/).
 
 ## When mammoth is the better pick
 
-- **A small file in the browser.** mammoth is 100 KB gzipped and blood-docx is 196 KB, so mammoth loads sooner.
+- **A small file in the browser.** mammoth is 100 KB gzipped and blood-docx is 215 KB, so mammoth loads sooner.
 - **A long track record.** mammoth has more than ten years of use behind it. This project is new.

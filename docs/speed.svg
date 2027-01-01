@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="600" height="180" viewBox="0 0 460 138" role="img" aria-label="Time to convert 1,789 Word files to HTML: blood-docx 0.46 seconds, mammoth 7.00 seconds" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="180" viewBox="0 0 460 138" role="img" aria-label="Time to convert 1,789 Word files to HTML: blood-docx 0.61 seconds, mammoth 8.45 seconds" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
 <style>.ink{fill:#17191e}.soft{fill:#555b67}.accent{fill:#5a1a22}.rest{fill:#b6bbc6}@media (prefers-color-scheme:dark){.ink{fill:#f4f5f7}.soft{fill:#a9afbb}.accent{fill:#c4515c}.rest{fill:#555b67}}</style>
 <text class="ink" x="0" y="18" font-size="18" font-weight="600">1,789 Word files to HTML</text>
 <text class="soft" x="0" y="40" font-size="14">Node.js 26 on an Apple M5, lower is better</text>
 <text class="ink" x="0" y="84" font-size="16">blood-docx</text>
-<rect class="accent" x="100" y="64" width="19.1" height="28" rx="4.0"/>
-<text class="ink" x="127.1" y="84" font-size="16" font-weight="600">0.46 s</text>
+<rect class="accent" x="100" y="64" width="20.9" height="28" rx="4.0"/>
+<text class="ink" x="128.9" y="84" font-size="16" font-weight="600">0.61 s</text>
 <text class="ink" x="0" y="126" font-size="16">mammoth</text>
 <rect class="rest" x="100" y="106" width="290.0" height="28" rx="4.0"/>
-<text class="ink" x="398.0" y="126" font-size="16" font-weight="600">7.00 s</text>
+<text class="ink" x="398.0" y="126" font-size="16" font-weight="600">8.45 s</text>
 </svg>

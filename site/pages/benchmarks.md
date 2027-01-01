@@ -26,11 +26,11 @@ The gap to markitdown is wider in total because it slows down most on long files
 
 Xberg's Markdown is a little different from blood-docx's, so that race is not for identical output.
 
-On an Apple M5 laptop, with a 30 KB document full of tables, the blood-docx process uses 43 MB of memory and markitdown uses 450 MB.
+On an Apple M5 laptop, with a 30 KB document full of tables, the blood-docx process uses 41 MB of memory and markitdown uses 405 MB.
 
 ## Excel and PowerPoint, in Python
 
-The times above are for Word files. I have not published times for Excel or PowerPoint yet.
+This is the same race on the same Linux computer, with the Excel and PowerPoint files from the test suites of LibreOffice, Apache POI and python-pptx. Only files that all three read count.
 
 | | Excel | PowerPoint |
 |---|---|---|
@@ -39,29 +39,31 @@ The times above are for Word files. I have not published times for Excel or Powe
 | Xberg | {{excel-xberg}} | {{powerpoint-xberg}} |
 | markitdown | {{excel-markitdown}} | {{powerpoint-markitdown}} |
 
+The tools don't write the same text. Xberg stops at 100,000 cells in a sheet, which cut 3 of the files, and it leaves out speaker notes. blood-docx writes both in full.
+
 ## Word to HTML, in Node.js
 
 These times come from an Apple M5 laptop.
 
-![Time to convert 1,789 Word files to HTML: blood-docx 0.46 seconds, mammoth 7.00 seconds](../speed.svg)
+![Time to convert 1,789 Word files to HTML: blood-docx 0.61 seconds, mammoth 8.45 seconds](../speed.svg)
 
 | File | blood-docx | mammoth |
 |---|---|---|
-| Small, 7 KB | 0.54 ms | 6.2 ms |
-| Medium, 30 KB | 6.2 ms | 142 ms |
-| With pictures, 116 KB | 1.7 ms | 32 ms |
-| All 1,789 files | 0.46 s | 7.00 s |
+| Small, 7 KB | 0.41 ms | 4.0 ms |
+| Medium, 30 KB | 7.1 ms | 146 ms |
+| With pictures, 116 KB | 2.2 ms | 31 ms |
+| All 1,789 files | 0.61 s | 8.45 s |
 
-- Across those files the middle result is 14 times faster. The lowest is 3.5 times, and mammoth never wins.
-- The first call in a new process, loading included, is 3 to 17 times faster.
-- In Chromium, WebKit and Firefox it is 11 to 15 times faster after the first call, on three files.
-- On a 355 KB file the process peaks at 103 MB of memory, and with mammoth at 889 MB.
+- Across those files the middle result is 13 times faster. The lowest is 4.9 times, and mammoth never wins.
+- The first call in a new process, loading included, is 2.5 to 16 times faster.
+- In Chromium, WebKit and Firefox it is 5 to 10 times faster after the first call, on four files.
+- On a 355 KB file the process peaks at 97 MB of memory, and with mammoth at 893 MB.
 
 ## Is it fast because of Blood?
 
 Mostly it is the design. blood-docx reads the file once and writes the result as it goes. mammoth builds several trees in memory.
 
-I wrote [the same design in Rust](https://github.com/aloki-alok/blood-docx/tree/v0.1.0/rival-rust) to check. On 7 files Rust takes 0.97 of Blood's time, which is a tie.
+I wrote [the same design in Rust](https://github.com/aloki-alok/blood-docx/tree/v0.1.0/rival-rust) to check. Against version 0.1.0, on 7 files, Rust takes 0.97 of Blood's time, which is a tie.
 
 | | Who wins |
 |---|---|
@@ -74,5 +76,5 @@ So Blood is not faster than Rust. Xberg is a different program, so its race says
 ## Where another tool wins
 
 - **File types.** blood-docx reads Word, Excel (.xlsx, .xlsm) and PowerPoint (.pptx). It does not read PDF, .xls, .ppt, .xlsb or encrypted files. markitdown and Xberg also read PDF and more.
-- **Download size in the browser.** A bundled page downloads 196 KB gzipped, down from 449 KB in 0.1.0. mammoth is 100 KB.
+- **Download size in the browser.** A bundled page downloads 215 KB gzipped, down from 449 KB in 0.1.0. mammoth is 100 KB.
 - **Python on Windows.** blood-docx runs WebAssembly there. The middle result is still about 10 times faster than mammoth, but on some files the first call is slower.

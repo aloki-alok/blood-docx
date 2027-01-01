@@ -12,7 +12,7 @@ npx blood-docx report.docx
 ```
 
 - **Markdown for agents.** The layout of [markitdown](https://github.com/microsoft/markitdown). On Word files it is about 111 times faster, keeps the spaces between words that markitdown drops, and turns equations into LaTeX.
-- **HTML for pages.** For Word files, the same HTML as [mammoth](https://github.com/mwilliamson/mammoth.js), about 15 times faster in Node.js and 24 times in Python.
+- **HTML for pages.** For Word files, the same HTML as [mammoth](https://github.com/mwilliamson/mammoth.js), about 13 times faster in Node.js and 24 times in Python.
 - **Numbers as stored.** Numbers keep every stored digit, up to 15, in the cell's own style, so ₹135.4567 stays ₹135.4567 when Excel shows ₹135.
 - **Safe with files from strangers.** Zip bombs and broken files are refused with an error, and I damaged thousands of files at random without a crash.
 
@@ -58,9 +58,9 @@ Coming from mammoth? Change the `require` line. The function names and most opti
 | [Xberg](https://github.com/xberg-io/xberg), written in Rust | 1.80 s | 3.3 times as long |
 | [markitdown](https://github.com/microsoft/markitdown), by Microsoft | 89.7 s | 111 times as long |
 
-The middle of five runs on an Intel Core i5-11400H with Linux. On an Apple M5 the middle file took markitdown 66 to 79 times as long. These times are for Word files. Excel and PowerPoint are not timed yet.
+The middle of five runs on an Intel Core i5-11400H with Linux. On an Apple M5 the middle file took markitdown 66 to 79 times as long. In the same race, 900 Excel files take blood-docx 0.77 s, Xberg 4.39 s and markitdown 128 s. 755 PowerPoint files take 0.16 s, 0.68 s and 8.7 s.
 
-![Time to convert 1,789 Word files to HTML: blood-docx 0.46 s, mammoth 7.00 s](docs/speed.svg)
+![Time to convert 1,789 Word files to HTML: blood-docx 0.61 s, mammoth 8.45 s](docs/speed.svg)
 
 **Is it fast because of Blood?** Mostly it's the design: it reads the file once and writes the result as it goes. I wrote [the same design in Rust](https://github.com/aloki-alok/blood-docx/tree/v0.1.0/rival-rust) to check, and it's a tie.
 
@@ -81,7 +81,7 @@ Most of the 66 are equations, or spaces that markitdown drops. The [mammoth](htt
 
 - It does not read PDF, .xls, .ppt, .xlsb or encrypted files. markitdown and Xberg also read PDF and more.
 - It skips comments, and charts inside Excel files. For Word files, a style map can add comments to the HTML.
-- A bundled web page downloads 196 KB gzipped, against 100 KB for mammoth. It needs Chrome 103, Firefox 113, Safari 16.4 or newer.
+- A bundled web page downloads 215 KB gzipped, against 100 KB for mammoth. It needs Chrome 103, Firefox 113, Safari 16.4 or newer.
 - A fraction format prints a fraction only when it is exact. A format that would show nothing gives the stored number. A zero in a format such as `$#` comes out as `$0`.
 - Cells past Excel's last column or row are left out, and so are bubble sizes in PowerPoint charts. The [docs](https://aloki-alok.github.io/blood-docx/docs/) list every number case.
 - It refuses a file if one part is over 256 MB unpacked, or all parts together are over 2 GB (1 GB for Excel and PowerPoint). It also refuses XML that nests too deep.
