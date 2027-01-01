@@ -129,7 +129,7 @@ Across all 1,789 files that both packages read, the median is 14x, the worst is 
 
 Zip bombs, entity bombs, cut files and 100,000 nested tables are refused with an error. We also damaged 7,481 copies of those files at random: none crashed it, and none took over 5 seconds.
 
-A file is refused if one part is over 256 MB unpacked, all parts together are over 2 GB, text boxes nest more than 50 deep, or XML tags nest more than 256 deep. The deepest of our real files goes 30 deep. A Word file can carry its own style map, so pass `includeEmbeddedStyleMap: false` for files from strangers.
+A file is refused if one part is over 256 MB unpacked, all parts together are over 2 GB (1 GB for Excel and PowerPoint), text boxes nest more than 50 deep, or XML tags nest more than 256 deep. The deepest of our real files goes 30 deep. An Excel or PowerPoint file is also refused if a sheet has more than 4,000,000 filled cells, or if its output passes 256 MB. A Word file can carry its own style map, so pass `includeEmbeddedStyleMap: false` for files from strangers.
 
 ## Where it runs
 
