@@ -6,6 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 const { docx } = require("./docx.js");
+const { xlsx, row, inline } = require("./office.js");
 
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), "blood-docx-"));
 test.after(() => fs.rmSync(folder, { recursive: true }));
@@ -47,4 +48,9 @@ test("a missing output name or two formats are refused before anything is writte
     const { status, stdout } = run(args);
     assert.deepEqual({ status, stdout }, { status: 1, stdout: "" });
   }
+});
+
+test("the command line takes a workbook with no new option", () => {
+  const { status, stdout } = run(["-"], xlsx([{ name: "S", rows: row(inline("x")) }]));
+  assert.deepEqual({ status, stdout }, { status: 0, stdout: "## S\n| x |\n| --- |" });
 });

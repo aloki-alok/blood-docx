@@ -1,0 +1,627 @@
+namespace blood_docx
+
+const LONGEST_CODE: u64 = 255
+const LONGEST_NUMBER: u64 = 400
+const MOST_WHOLE_DIGITS: i64 = 310
+const MOST_LEADING_ZEROS: i64 = 330
+const MOST_DIGITS: u64 = 15
+const MOST_DECIMALS: u64 = 30
+const LAST_DAY: u64 = 2_958_465
+const DAY_MILLIS: u64 = 86_400_000
+const FRACTION_UNIT: u64 = 1_000_000_000_000
+
+pub struct Decimal { pub negative: bool, digits: Vec<u8>, point: i64 }
+
+fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+pub fn read_decimal(text: str) -> Option<Decimal> {
+    let raw = std.bytes.of_str(text)
+    let n = raw.len()
+    if n == 0 || n > LONGEST_NUMBER { return .None }
+    let at: u64 = 0
+    let negative = raw[0] == '-'
+    if raw[0] == '-' || raw[0] == '+' { at = 1 }
+    let digits: Vec<u8> = []
+    let point: i64 = 0
+    let seen_point = false
+    let seen = false
+    while at < n && (is_digit(raw[at]) || (raw[at] == '.' && !seen_point)) {
+        if raw[at] == '.' {
+            seen_point = true
+        } else {
+            seen = true
+            if digits.len() > 0 || raw[at] != '0' {
+                digits.push(raw[at])
+                if !seen_point { point += 1 }
+            } else if seen_point {
+                point -= 1
+            }
+        }
+        at += 1
+    }
+    if !seen { return .None }
+    if at < n {
+        if raw[at] != 'e' && raw[at] != 'E' { return .None }
+        at += 1
+        let down = at < n && raw[at] == '-'
+        if at < n && (raw[at] == '-' || raw[at] == '+') { at += 1 }
+        if at == n { return .None }
+        let power: i64 = 0
+        while at < n {
+            if !is_digit(raw[at]) || power > 400 { return .None }
+            power = power * 10 + (raw[at] - '0').to_i64()
+            at += 1
+        }
+        point = if down { point - power } else { point + power }
+    }
+    if digits.len() == 0 { point = 0 }
+    if point > MOST_WHOLE_DIGITS || point < -MOST_LEADING_ZEROS { return .None }
+    .Some(Decimal { negative: negative && digits.len() > 0, digits: move digits, point })
+}
+
+fn Decimal.duplicate(d: Decimal) -> Decimal { Decimal { negative: d.negative, digits: d.digits.slice(0, d.digits.len()), point: d.point } }
+
+fn Decimal.clear(mut d: Decimal) {
+    d.digits.clear()
+    d.point = 0
+    d.negative = false
+}
+
+fn Decimal.round_to(mut d: Decimal, keep: i64) {
+    if keep < 0 { d.clear(); return }
+    let count = keep.to_u64()
+    if count >= d.digits.len() { return }
+    let up = d.digits[count] >= '5'
+    d.digits.truncate(count)
+    if up {
+        let at = count
+        while at > 0 && d.digits[at - 1] == '9' {
+            d.digits.truncate(at - 1)
+            at -= 1
+        }
+        if at == 0 {
+            d.digits.push('1')
+            d.point += 1
+        } else {
+            d.digits[at - 1] = d.digits[at - 1] + 1
+        }
+    }
+    while d.digits.len() > 0 && d.digits[d.digits.len() - 1] == '0' { d.digits.truncate(d.digits.len() - 1) }
+    if d.digits.len() == 0 { d.clear() }
+}
+
+fn Decimal.digit(d: Decimal, place: i64) -> u8 {
+    let at = d.point - 1 - place
+    if at < 0 || at.to_u64() >= d.digits.len() { '0' } else { d.digits[at.to_u64()] }
+}
+
+fn Decimal.push_places(d: Decimal, mut out: std.bytes.Bytes, high: i64, low: i64) {
+    let place = high
+    while place >= low {
+        out.push_byte(d.digit(place))
+        place -= 1
+    }
+}
+
+fn Decimal.plain(d: Decimal, mut out: std.bytes.Bytes) {
+    d.push_places(mut out, std.num.max(d.point - 1, 0), 0)
+    let lowest = d.point - d.digits.len().to_i64()
+    if lowest < 0 {
+        out.push_byte('.')
+        d.push_places(mut out, -1, lowest)
+    }
+}
+
+fn push_padded(mut out: std.bytes.Bytes, value: u64, width: u64) {
+    let text = "$value"
+    for _ in text.len()..width { out.push_byte('0') }
+    out.push_str(text)
+}
+
+pub fn general(given: Decimal) -> str {
+    let d = given.duplicate()
+    d.round_to(MOST_DIGITS.to_i64())
+    if d.digits.len() == 0 { return "0" }
+    let out = std.bytes.Bytes.new()
+    if d.negative { out.push_byte('-') }
+    if d.point > 21 || d.point < -8 {
+        out.push_byte(d.digits[0])
+        if d.digits.len() > 1 { out.push_byte('.') }
+        for i in 1..d.digits.len() { out.push_byte(d.digits[i]) }
+        let power = d.point - 1
+        out.push_str(if power < 0 { "E-" } else { "E+" })
+        push_padded(mut out, std.num.max(power, -power).to_u64(), 2)
+    } else {
+        d.plain(mut out)
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+@derive(Eq, Copy, Show)
+enum Slot { Literal, Zero, Hash, Point, Exponent, General, Text }
+
+struct Token { slot: Slot, text: str }
+
+@derive(Eq, Copy, Show)
+enum Compare { Less, LessOrEqual, Greater, GreaterOrEqual, Equal, NotEqual }
+
+struct Condition { compare: Compare, bound: Decimal }
+
+@derive(Eq, Copy, Show)
+enum Shows { General, Number, Date, Time, DateTime, Elapsed }
+
+struct Section { kind: Shows, tokens: Vec<Token>, percents: u64, thousands: bool, scale: i64, sign_of_exponent: bool, condition: Option<Condition> }
+
+pub struct NumberFormat { sections: Vec<Section> }
+
+pub fn builtin_code(id: u64) -> str {
+    match id {
+        1 => "0", 2 => "0.00", 3 => "#,##0", 4 => "#,##0.00",
+        5 | 6 => "$#,##0_);($#,##0)", 7 | 8 => "$#,##0.00_);($#,##0.00)",
+        9 => "0%", 10 => "0.00%", 11 => "0.00E+00",
+        14 | 15 | 16 | 17 | 27 | 28 | 29 | 30 | 31 | 36 | 50 | 51 | 52 | 53 | 54 | 57 | 58 => "yyyy-mm-dd",
+        18 | 19 | 20 | 21 | 32 | 33 | 34 | 35 | 45 | 47 | 55 | 56 => "h:mm:ss",
+        22 => "yyyy-mm-dd h:mm", 37 | 38 => "#,##0_);(#,##0)", 39 | 40 => "#,##0.00_);(#,##0.00)",
+        41 => "#,##0_);(#,##0);\"-\"", 42 => "$#,##0_);($#,##0);$\"-\"",
+        43 => "#,##0.00_);(#,##0.00);\"-\"", 44 => "$#,##0.00_);($#,##0.00);$\"-\"",
+        46 => "[h]:mm:ss", 48 => "##0.0E+0",
+        _ => "General",
+    }
+}
+
+fn lower(b: u8) -> u8 { if b >= 'A' && b <= 'Z' { b + 32 } else { b } }
+
+fn matches(code: [u8], at: u64, word: str) -> bool {
+    if at + word.len() > code.len() { return false }
+    for i in 0..word.len() { if lower(code[at + i]) != word.byte(i) { return false } }
+    true
+}
+
+fn find_from(code: [u8], from: u64, wanted: u8) -> u64 {
+    let at = from
+    while at < code.len() && code[at] != wanted { at += 1 }
+    at
+}
+
+fn character_end(code: [u8], at: u64) -> u64 {
+    let end = at + 1
+    while end < code.len() && code[end] >= 0x80 && code[end] < 0xC0 { end += 1 }
+    std.num.min(end, code.len())
+}
+
+struct Letters { year_or_day: bool, month: bool, clock: bool, elapsed: bool }
+
+fn literal(mut tokens: Vec<Token>, text: [u8]) {
+    if text.len() > 0 { tokens.push(Token { slot: .Literal, text: std.text.from_utf8_lossy(text) }) }
+}
+
+fn read_condition(text: [u8]) -> Option<Condition> {
+    let second = if text.len() > 1 { text[1] } else { 0 }
+    let (compare, size): (Compare, u64) = match text[0] {
+        '<' => if second == '=' { (.LessOrEqual, 2) } else if second == '>' { (.NotEqual, 2) } else { (.Less, 1) },
+        '>' => if second == '=' { (.GreaterOrEqual, 2) } else { (.Greater, 1) },
+        _ => (.Equal, 1),
+    }
+    let .Some(bound) = read_decimal(std.text.from_utf8_lossy(text[size..text.len()]).trim()) else { return .None }
+    .Some(Condition { compare, bound })
+}
+
+fn sign_of(d: Decimal) -> i64 { if d.digits.len() == 0 { 0 } else if d.negative { -1 } else { 1 } }
+
+fn magnitude_order(a: Decimal, b: Decimal) -> i64 {
+    if a.point != b.point { return if a.point < b.point { -1 } else { 1 } }
+    for i in 0..std.num.max(a.digits.len(), b.digits.len()) {
+        let x = if i < a.digits.len() { a.digits[i] } else { '0' }
+        let y = if i < b.digits.len() { b.digits[i] } else { '0' }
+        if x != y { return if x < y { -1 } else { 1 } }
+    }
+    0
+}
+
+fn order(a: Decimal, b: Decimal) -> i64 {
+    let sign = sign_of(a)
+    if sign != sign_of(b) { return if sign < sign_of(b) { -1 } else { 1 } }
+    if sign == 0 { 0 } else { sign * magnitude_order(a, b) }
+}
+
+fn Condition.holds(c: Condition, d: Decimal) -> bool {
+    let found = order(d, c.bound)
+    match c.compare {
+        .Less => found < 0,
+        .LessOrEqual => found <= 0,
+        .Greater => found > 0,
+        .GreaterOrEqual => found >= 0,
+        .Equal => found == 0,
+        .NotEqual => found != 0,
+    }
+}
+
+fn Condition.only_negatives(c: Condition) -> bool {
+    let sign = sign_of(c.bound)
+    match c.compare {
+        .Less => sign <= 0,
+        .LessOrEqual | .Equal => sign < 0,
+        _ => false,
+    }
+}
+
+fn read_section(code: [u8], from: u64) -> (Section, u64) {
+    let s = Section { kind: .Number, tokens: [], percents: 0, thousands: false, scale: 0, sign_of_exponent: false, condition: .None }
+    let l = Letters { year_or_day: false, month: false, clock: false, elapsed: false }
+    let digits = false
+    let commas: i64 = 0
+    let at = from
+    let n = code.len()
+    while at < n && code[at] != ';' {
+        let b = code[at]
+        let next = at + 1
+        if b == '"' {
+            let close = find_from(code, next, '"')
+            literal(mut s.tokens, code[next..close])
+            next = close + 1
+        } else if b == '\\' && next < n {
+            next = character_end(code, at + 1)
+            literal(mut s.tokens, code[at + 1..next])
+        } else if (b == '_' || b == '*') && next < n {
+            next = character_end(code, at + 1)
+        } else if b == '[' {
+            let close = find_from(code, next, ']')
+            if next < close && code[next] == '$' {
+                let end = next + 1
+                while end < close && code[end] != '-' { end += 1 }
+                literal(mut s.tokens, code[next + 1..end])
+            } else if next < close && (code[next] == '<' || code[next] == '>' || code[next] == '=') {
+                s.condition = read_condition(code[next..close])
+            } else if next < close && (lower(code[next]) == 'h' || lower(code[next]) == 'm' || lower(code[next]) == 's') {
+                l.elapsed = true
+            }
+            next = close + 1
+        } else if matches(code, at, "general") {
+            s.tokens.push(Token { slot: .General, text: "" })
+            next = at + 7
+        } else if matches(code, at, "am/pm") {
+            l.clock = true
+            next = at + 5
+        } else if matches(code, at, "a/p") {
+            l.clock = true
+            next = at + 3
+        } else if b == '0' || b == '#' || b == '?' {
+            if commas > 0 && digits { s.thousands = true }
+            commas = 0
+            digits = true
+            s.tokens.push(Token { slot: if b == '0' { .Zero } else { .Hash }, text: "" })
+        } else if b == '.' {
+            if commas > 0 { s.scale += commas }
+            commas = 0
+            s.tokens.push(Token { slot: .Point, text: "." })
+        } else if b == ',' {
+            if digits { commas += 1 } else { literal(mut s.tokens, code[at..next]) }
+        } else if b == '%' {
+            s.percents += 1
+            literal(mut s.tokens, code[at..next])
+        } else if (b == 'E' || b == 'e') && next < n && (code[next] == '+' || code[next] == '-') && digits {
+            s.sign_of_exponent = code[next] == '+'
+            s.tokens.push(Token { slot: .Exponent, text: "" })
+            next = at + 2
+        } else if lower(b) == 'y' || lower(b) == 'd' {
+            l.year_or_day = true
+        } else if lower(b) == 'm' {
+            l.month = true
+        } else if lower(b) == 'h' || lower(b) == 's' {
+            l.clock = true
+        } else if b == '@' {
+            s.tokens.push(Token { slot: .Text, text: "" })
+        } else if b == '/' && digits {
+            s.tokens.clear()
+            s.tokens.push(Token { slot: .General, text: "" })
+            return (Section { kind: .General, tokens: move s.tokens, percents: 0, thousands: false, scale: 0, sign_of_exponent: false, condition: std.mem.take(mut s.condition) }, find_from(code, at, ';'))
+        } else {
+            next = character_end(code, at)
+            literal(mut s.tokens, code[at..next])
+        }
+        at = next
+    }
+    s.scale += commas
+    let dated = l.year_or_day || (l.month && !l.clock)
+    s.kind = if l.elapsed {
+        .Elapsed
+    } else if l.year_or_day || l.clock || (l.month && !digits) {
+        if dated && l.clock { .DateTime } else if l.clock { .Time } else { .Date }
+    } else {
+        .Number
+    }
+    (move s, at)
+}
+
+fn has_slot(s: Section, slot: Slot) -> bool {
+    for t in s.tokens { if t.slot == slot { return true } }
+    false
+}
+
+pub fn read_format(code: str) -> NumberFormat {
+    let out = NumberFormat { sections: [] }
+    let raw = std.bytes.of_str(if code.len() > LONGEST_CODE { "General" } else { code })
+    let at: u64 = 0
+    for _ in 0..4 {
+        let (section, end) = read_section(raw.view_of(), at)
+        if !has_slot(section, .Text) { out.sections.push(move section) }
+        if end >= raw.len() { break }
+        at = end + 1
+    }
+    if out.sections.len() == 0 {
+        let (plain, _) = read_section(std.bytes.of_str("General").view_of(), 0)
+        out.sections.push(move plain)
+    }
+    move out
+}
+
+fn civil(z: u64) -> (u64, u64, u64) {
+    let era = z / 146_097
+    let doe = z - era * 146_097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365
+    let year = yoe + era * 400
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let day = doy - (153 * mp + 2) / 5 + 1
+    let month = if mp < 10 { mp + 3 } else { mp - 9 }
+    (if month <= 2 { year + 1 } else { year }, month, day)
+}
+
+const FROM_1899_12_30: u64 = 693_899
+const FROM_1904_01_01: u64 = 695_361
+
+fn push_day(mut out: std.bytes.Bytes, serial: u64, from_1904: bool) {
+    if !from_1904 && serial == 60 { out.push_str("1900-02-29"); return }
+    let z = if from_1904 { serial + FROM_1904_01_01 } else { serial + FROM_1899_12_30 + if serial < 60 { 1 } else { 0 } }
+    let (year, month, day) = civil(z)
+    push_padded(mut out, year, 4)
+    out.push_byte('-')
+    push_padded(mut out, month, 2)
+    out.push_byte('-')
+    push_padded(mut out, day, 2)
+}
+
+fn push_clock(mut out: std.bytes.Bytes, millis: u64) {
+    let seconds = millis / 1000
+    push_padded(mut out, seconds / 3600, 2)
+    out.push_byte(':')
+    push_padded(mut out, seconds / 60 % 60, 2)
+    out.push_byte(':')
+    push_padded(mut out, seconds % 60, 2)
+    if millis % 1000 > 0 {
+        out.push_byte('.')
+        push_padded(mut out, millis % 1000, 3)
+    }
+}
+
+fn moment(d: Decimal, kind: Shows, from_1904: bool) -> Option<str> {
+    if d.negative || d.point > 7 { return .None }
+    let days: u64 = 0
+    let place = d.point - 1
+    while place >= 0 {
+        days = days * 10 + (d.digit(place) - '0').to_u64()
+        place -= 1
+    }
+    let fraction: u64 = 0
+    for i in 0..12 {
+        fraction = fraction * 10 + (d.digit(-1 - i.to_i64()) - '0').to_u64()
+    }
+    let millis = (fraction / 1000 * DAY_MILLIS + FRACTION_UNIT / 2000) / (FRACTION_UNIT / 1000)
+    if millis == DAY_MILLIS {
+        days += 1
+        millis = 0
+    }
+    if days > LAST_DAY { return .None }
+    let out = std.bytes.Bytes.new()
+    if kind == .Elapsed {
+        push_clock(mut out, days * DAY_MILLIS + millis)
+    } else if kind == .Time || days == 0 && !from_1904 {
+        push_clock(mut out, millis)
+    } else {
+        push_day(mut out, days, from_1904)
+        if kind == .DateTime || millis >= 1000 {
+            out.push_byte(' ')
+            push_clock(mut out, millis)
+        }
+    }
+    .Some(std.bytes.Bytes.into_str_lossy(move out))
+}
+
+struct Shape { whole: u64, least_whole: u64, places: u64, least_places: u64, exponent_width: u64, split: u64 }
+
+fn shape_of(s: Section) -> Shape {
+    let shape = Shape { whole: 0, least_whole: 0, places: 0, least_places: 0, exponent_width: 0, split: s.tokens.len() }
+    let after_point = false
+    let after_exponent = false
+    for i in 0..s.tokens.len() {
+        match s.tokens[i].slot {
+            .Point => {
+                if !after_point && shape.split == s.tokens.len() { shape.split = i }
+                after_point = true
+            },
+            .Exponent => {
+                if shape.split == s.tokens.len() { shape.split = i }
+                after_exponent = true
+            },
+            .Zero | .Hash => {
+                let zero = s.tokens[i].slot == .Zero
+                if after_exponent {
+                    shape.exponent_width += 1
+                } else if after_point {
+                    shape.places += 1
+                    if zero { shape.least_places = shape.places }
+                } else {
+                    shape.whole += 1
+                    if zero { shape.least_whole += 1 }
+                }
+            },
+            _ => {},
+        }
+    }
+    shape.places = std.num.min(shape.places, MOST_DECIMALS)
+    shape.least_places = std.num.min(shape.least_places, shape.places)
+    shape.least_whole = std.num.min(shape.least_whole, MOST_DECIMALS)
+    shape
+}
+
+fn push_reversed(mut backwards: Vec<u8>, text: str) {
+    let at = text.len()
+    while at > 0 {
+        at -= 1
+        backwards.push(text.byte(at))
+    }
+}
+
+fn push_whole(mut out: std.bytes.Bytes, s: Section, shape: Shape, d: Decimal) {
+    let first = s.tokens.len()
+    let i = shape.split
+    while i > 0 {
+        i -= 1
+        if s.tokens[i].slot == .Zero || s.tokens[i].slot == .Hash { first = i }
+    }
+    let count = std.num.max(if d.point > 0 { d.point.to_u64() } else { 0 }, shape.least_whole)
+    let backwards: Vec<u8> = []
+    let used: u64 = 0
+    if shape.whole == 0 {
+        while used < count {
+            backwards.push(d.digit(used.to_i64()))
+            used += 1
+        }
+    }
+    i = shape.split
+    while i > 0 {
+        i -= 1
+        let slot = s.tokens[i].slot
+        if slot == .Literal {
+            push_reversed(mut backwards, s.tokens[i].text)
+        } else if slot == .Zero || slot == .Hash {
+            let take = if i == first { count - used } else { std.num.min(1, count - used) }
+            for _ in 0..take {
+                if s.thousands && used > 0 && used % 3 == 0 { backwards.push(',') }
+                backwards.push(d.digit(used.to_i64()))
+                used += 1
+            }
+        }
+    }
+    let at = backwards.len()
+    while at > 0 {
+        at -= 1
+        out.push_byte(backwards[at])
+    }
+}
+
+fn number(s: Section, given: Decimal, signed: bool) -> str {
+    let shape = shape_of(s)
+    let d = given.duplicate()
+    let out = std.bytes.Bytes.new()
+    if shape.whole + shape.places == 0 {
+        d.negative = false
+        let written = false
+        for t in s.tokens {
+            if t.slot != .General {
+                out.push_str(t.text)
+            } else if !written {
+                out.push_str(general(d))
+                written = true
+            }
+        }
+        let body = std.bytes.Bytes.into_str_lossy(move out)
+        return if signed { "-$body" } else { body }
+    }
+    d.negative = false
+    if d.digits.len() > 0 { d.point += 2 * std.num.min(s.percents, 8).to_i64() - 3 * std.num.min(s.scale, 8) }
+    let power: i64 = 0
+    let scientific = false
+    for t in s.tokens { if t.slot == .Exponent { scientific = true } }
+    if scientific && d.digits.len() > 0 {
+        let width = std.num.max(shape.whole, 1).to_i64()
+        let first = d.point - 1
+        power = if first >= 0 { first / width * width } else { -((-first + width - 1) / width) * width }
+        d.point -= power
+        d.round_to(d.point + shape.places.to_i64())
+        if d.point > width {
+            d.point -= width
+            power += width
+        }
+    } else {
+        d.round_to(d.point + shape.places.to_i64())
+    }
+    if signed && d.digits.len() > 0 { out.push_byte('-') }
+    push_whole(mut out, s, shape, d)
+    let places: u64 = 0
+    let last = d.digits.len().to_i64() - d.point
+    if last > 0 { places = std.num.min(last.to_u64(), shape.places) }
+    places = std.num.max(places, shape.least_places)
+    for i in shape.split..s.tokens.len() {
+        match s.tokens[i].slot {
+            .Point => {
+                if i == shape.split && (places > 0 || shape.places == 0) {
+                    out.push_byte('.')
+                    for p in 0..places { out.push_byte(d.digit(-1 - p.to_i64())) }
+                }
+            },
+            .Literal => out.push_str(s.tokens[i].text),
+            .Exponent => {
+                out.push_byte('E')
+                if power < 0 { out.push_byte('-') } else if s.sign_of_exponent { out.push_byte('+') }
+                push_padded(mut out, std.num.max(power, -power).to_u64(), std.num.min(shape.exponent_width, MOST_DECIMALS))
+            },
+            _ => {},
+        }
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+fn words_of(s: Section) -> str {
+    let out = std.bytes.Bytes.new()
+    for t in s.tokens {
+        if t.slot == .Literal { for i in 0..t.text.len() { if t.text.byte(i) != ' ' { out.push_byte(t.text.byte(i)) } } }
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+struct Choice { section: u64, minus: bool }
+
+fn NumberFormat.choose_by_condition(f: NumberFormat, d: Decimal) -> Option<Choice> {
+    let plain: Option<u64> = .None
+    let other: u64 = 0
+    let found: Option<u64> = .None
+    for i in 0..f.sections.len() {
+        if f.sections[i].condition is .Some(c) {
+            if found is .None && c.holds(d) { found = .Some(i) }
+        } else if plain is .None {
+            plain = .Some(i)
+        }
+    }
+    if found is .Some(at) {
+        other = plain ?? if at == 0 && f.sections.len() > 1 { 1 } else { 0 }
+        let implied = if f.sections[at].condition is .Some(c) { c.only_negatives() && words_of(f.sections[at]) != words_of(f.sections[other]) } else { false }
+        return .Some(Choice { section: at, minus: d.negative && !implied })
+    }
+    let .Some(at) = plain else { return .None }
+    .Some(Choice { section: at, minus: d.negative })
+}
+
+fn NumberFormat.choose_by_sign(f: NumberFormat, d: Decimal) -> Choice {
+    let zero = d.digits.len() == 0
+    let section: u64 = if d.negative && f.sections.len() > 1 { 1 } else if zero && f.sections.len() > 2 { 2 } else { 0 }
+    Choice { section, minus: d.negative && (section == 0 || words_of(f.sections[section]) == words_of(f.sections[0])) }
+}
+
+pub fn NumberFormat.show(f: NumberFormat, d: Decimal, from_1904: bool) -> str {
+    let conditional = false
+    for s in f.sections { if s.condition is .Some(_) { conditional = true } }
+    let choice = if conditional {
+        let .Some(found) = f.choose_by_condition(d) else { return general(d) }
+        found
+    } else {
+        f.choose_by_sign(d)
+    }
+    let section = choice.section
+    let shown = match f.sections[section].kind {
+        .General => general(d),
+        .Number => number(f.sections[section], d, choice.minus),
+        _ => moment(d, f.sections[section].kind, from_1904) ?? general(d),
+    }
+    if shown.is_empty() { general(d) } else { shown }
+}

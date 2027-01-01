@@ -1,0 +1,85 @@
+namespace blood_docx
+
+@derive(Eq, Copy, Show)
+pub enum Kind { Sheets, Slides }
+
+pub struct Found { pub kind: Kind, pub main: str }
+
+const MOST_UNPACKED: u64 = 1_073_741_824
+pub const LONGEST_TARGET: u64 = 4_096
+
+pub struct Package { archive: zip.Archive, priv spent: u64 }
+
+pub fn Package.take(mut p: Package, path: str) -> Vec<u8> fails { zip.Error, NotWord } {
+    let bytes = part(p.archive, path)?
+    p.spent += bytes.len()
+    if p.spent > MOST_UNPACKED { fail NotWord.TooLarge }
+    move bytes
+}
+
+pub fn find_office(archive: zip.Archive, main: str) -> Option<Found> fails { zip.Error, xml.Error, NotWord } {
+    let candidates: Vec<str> = [main.clone(), "xl/workbook.xml", "ppt/presentation.xml"]
+    let path = ""
+    for candidate in candidates {
+        if zip.Archive.find(archive, candidate) is .Some(_) { path = candidate.clone(); break }
+    }
+    if path.is_empty() { return .None }
+    let types = read_types(part(archive, "[Content_Types].xml")?)?
+    let kind = types.find(path) ?? ""
+    if path.ends_with(".bin") && path.starts_with("xl/") { fail NotWord.BinaryWorkbook }
+    if kind.contains("spreadsheetml") || kind.contains("ms-excel") || path.starts_with("xl/") { return .Some(Found { kind: .Sheets, main: move path }) }
+    if kind.contains("presentationml") || kind.contains("ms-powerpoint") || path.starts_with("ppt/") { return .Some(Found { kind: .Slides, main: move path }) }
+    .None
+}
+
+pub fn convert_office(move archive: zip.Archive, found: Found, options: Options) -> Output fails { zip.Error, xml.Error, NotWord } {
+    let format = if options.raw_text { Format.Text } else if options.markdown { Format.Markdown } else { Format.Html }
+    let w = Writer.new(format)
+    let package = Package { archive: move archive, spent: 0 }
+    let messages: Vec<Message> = []
+    match found.kind {
+        .Sheets => write_sheets(mut package, found.main, mut messages, mut w)?,
+        .Slides => write_slides(move package, found.main, mut w)?,
+    }
+    if w.overflow { fail NotWord.TooLarge }
+    Output { html: Writer.finish(move w), messages: move messages, pictures: [] }
+}
+
+pub fn resolve_target(base: str, target: str) -> str {
+    let rooted = target.starts_with("/")
+    let pieces: Vec<str> = []
+    if !rooted && !base.is_empty() { for piece in base.split("/") { pieces.push(piece.clone()) } }
+    for piece in target.split("/") {
+        if piece.is_empty() || piece == "." { continue }
+        if piece == ".." {
+            if pieces.len() > 0 { pieces.truncate(pieces.len() - 1) }
+        } else {
+            pieces.push(piece.clone())
+        }
+    }
+    std.text.join(pieces, "/")
+}
+
+pub fn related(mut package: Package, path: str) -> Relations fails { zip.Error, xml.Error, NotWord } {
+    read_relations(package.take(relations_path(path))?)?
+}
+
+pub fn short_target(rel: Relations, id: str) -> str {
+    let .Some(target) = rel.targets.get_view(id) else { return "" }
+    if target.len() > LONGEST_TARGET { "" } else { target.to_owned() }
+}
+
+pub fn target_of(rel: Relations, path: str, id: str) -> str {
+    let target = short_target(rel, id)
+    if target.is_empty() { return "" }
+    let (dir, _) = split_path(path)
+    resolve_target(dir, target)
+}
+
+pub fn target_of_kind(rel: Relations, path: str, kind: str) -> str {
+    let (dir, _) = split_path(path)
+    for entry in rel.by_type {
+        if entry.0.ends_with(kind) { return resolve_target(dir, entry.1) }
+    }
+    ""
+}

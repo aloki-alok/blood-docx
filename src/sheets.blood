@@ -1,0 +1,375 @@
+namespace blood_docx
+
+const LAST_ROW: u64 = 1_048_576
+const LAST_COLUMN: u64 = 16_384
+const FREE_CELLS: u64 = 100_000
+const CELLS_PER_VALUE: u64 = 64
+const LEAST_CELL_BYTES: u64 = 4
+const MOST_CELLS: u64 = 4_000_000
+
+enum Value { Shared { index: u64 }, Own { text: str } }
+
+struct Filled { row: u64, column: u64, value: Value }
+
+struct Book { strings: Vec<str>, formats: Vec<NumberFormat>, styles: Vec<u64>, from_1904: bool }
+
+struct Tab { name: str, link: str }
+
+fn hex_value(b: u8) -> Option<u32> {
+    if b >= '0' && b <= '9' { return .Some((b - '0').to_u32()) }
+    if b >= 'a' && b <= 'f' { return .Some((b - 'a').to_u32() + 10) }
+    if b >= 'A' && b <= 'F' { return .Some((b - 'A').to_u32() + 10) }
+    .None
+}
+
+fn escape_at(raw: [u8], at: u64) -> Option<u32> {
+    if at + 7 > raw.len() || raw[at] != '_' || raw[at + 1] != 'x' || raw[at + 6] != '_' { return .None }
+    let code: u32 = 0
+    for i in at + 2..at + 6 {
+        let .Some(value) = hex_value(raw[i]) else { return .None }
+        code = code * 16 + value
+    }
+    if code >= 0xD800 && code < 0xE000 { .None } else { .Some(code) }
+}
+
+fn push_scalar(mut out: std.bytes.Bytes, code: u32) {
+    if code < 0x80 {
+        out.push_byte((code & 0xFF).to_u8())
+    } else if code < 0x800 {
+        out.push_byte((0xC0 + code / 64).to_u8())
+        out.push_byte((0x80 + code % 64).to_u8())
+    } else {
+        out.push_byte((0xE0 + code / 4096).to_u8())
+        out.push_byte((0x80 + code / 64 % 64).to_u8())
+        out.push_byte((0x80 + code % 64).to_u8())
+    }
+}
+
+fn cell_text(move text: str) -> str {
+    if !text.contains("_x") && !text.contains("\r") { return move text }
+    let clean = text.replace("\r\n", "\n")
+    let source = std.bytes.of_str(clean)
+    let raw = source.view_of()
+    let out = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < raw.len() {
+        if escape_at(raw, at) is .Some(code) {
+            if code == 13 && (escape_at(raw, at + 7) == .Some(10) || at + 7 < raw.len() && raw[at + 7] == '\n') { at += 7; continue }
+            if code != 0 { push_scalar(mut out, if code == 13 { 10 } else { code }) }
+            at += 7
+        } else {
+            out.push_byte(raw[at])
+            at += 1
+        }
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+fn rich_text(mut r: Reader) -> str fails { xml.Error } {
+    let out = std.bytes.Bytes.new()
+    let depth: u64 = 1
+    while depth > 0 {
+        let .Some(e) = r.child()? else { depth -= 1; continue }
+        if r.is(e, "t") {
+            r.text_into(mut out)?
+        } else if r.is(e, "rPh") {
+            r.skip()?
+        } else {
+            depth += 1
+        }
+    }
+    cell_text(std.bytes.Bytes.into_str_lossy(move out))
+}
+
+fn read_strings(raw: [u8]) -> Vec<str> fails { xml.Error } {
+    let out: Vec<str> = []
+    if raw.len() == 0 { return move out }
+    let r = Reader.open(raw)
+    let .Some(_) = r.child()? else { return move out }
+    while r.child()? is .Some(e) {
+        if r.is(e, "si") { out.push(rich_text(mut r)?) } else { r.skip()? }
+    }
+    move out
+}
+
+fn read_styles_of(raw: [u8], mut book: Book) fails { xml.Error } {
+    book.formats.push(read_format("General"))
+    if raw.len() == 0 { return }
+    let codes: Map<u64, str> = Map.new()
+    let known: Map<u64, u64> = Map.new()
+    let r = Reader.open(raw)
+    let .Some(_) = r.child()? else { return }
+    while r.child()? is .Some(section) {
+        if r.is(section, "numFmts") {
+            while r.child()? is .Some(f) {
+                let id = small_number(r.attr(f, "numFmtId") ?? "", 0)
+                codes.insert(id, r.attr(f, "formatCode") ?? "General")
+                r.skip()?
+            }
+        } else if r.is(section, "cellXfs") {
+            while r.child()? is .Some(xf) {
+                let id = small_number(r.attr(xf, "numFmtId") ?? "0", 0)
+                r.skip()?
+                if known.lookup(id) is .Some(at) { book.styles.push(at); continue }
+                let code = codes.get_cloned(id) ?? builtin_code(id)
+                let at = book.formats.len()
+                book.formats.push(read_format(code))
+                known.insert(id, at)
+                book.styles.push(at)
+            }
+        } else {
+            r.skip()?
+        }
+    }
+}
+
+struct Place { row: u64, column: u64 }
+
+fn place_of(reference: str, fallback: Place) -> Place {
+    let column: u64 = 0
+    let row: u64 = 0
+    let at: u64 = 0
+    while at < reference.len() && reference.byte(at) >= 'A' && reference.byte(at) <= 'Z' && column <= LAST_COLUMN {
+        column = column * 26 + (reference.byte(at) - 'A').to_u64() + 1
+        at += 1
+    }
+    while at < reference.len() && reference.byte(at) >= '0' && reference.byte(at) <= '9' && row <= LAST_ROW {
+        row = row * 10 + (reference.byte(at) - '0').to_u64()
+        at += 1
+    }
+    if column == 0 || row == 0 || at != reference.len() { fallback } else { Place { row, column } }
+}
+
+fn shown_value(book: Book, kind: str, style: u64, move saved: str) -> str {
+    match kind {
+        "str" | "e" => cell_text(move saved),
+        "b" => if saved == "1" || saved == "true" { "TRUE" } else { "FALSE" },
+        "d" => saved.replace("T", " "),
+        _ => {
+            let .Some(d) = read_decimal(saved.trim()) else { return move saved }
+            let format = if style < book.styles.len() { book.styles[style] } else { 0 }
+            book.formats[format].show(d, book.from_1904)
+        },
+    }
+}
+
+fn read_cell(book: Book, mut r: Reader, e: xml.Token, mut unshown: u64) -> Value fails { xml.Error } {
+    let kind = r.attr(e, "t") ?? "n"
+    let style = small_number(r.attr(e, "s") ?? "0", 0)
+    let saved: Option<str> = .None
+    let formula = ""
+    let inline = ""
+    let shared = false
+    while r.child()? is .Some(part) {
+        if r.is(part, "v") {
+            saved = .Some(r.text()?)
+        } else if r.is(part, "f") {
+            shared = (r.attr(part, "t") ?? "") == "shared"
+            formula = r.text()?
+        } else if r.is(part, "is") {
+            inline = rich_text(mut r)?
+        } else {
+            r.skip()?
+        }
+    }
+    if kind == "inlineStr" { return Value.Own { text: move inline } }
+    let unsaved = match saved {
+        .Some(found) => found.is_empty() && kind != "str",
+        .None => true,
+    }
+    if unsaved && !formula.is_empty() { return Value.Own { text: "=$formula" } }
+    if unsaved && shared { unshown += 1 }
+    let .Some(text) = saved else { return Value.Own { text: "" } }
+    if kind == "s" {
+        let index = std.num.parse_u64(text.trim()) ?? book.strings.len()
+        if index < book.strings.len() { return Value.Shared { index } }
+        return Value.Own { text: "" }
+    }
+    Value.Own { text: shown_value(book, kind, style, move text) }
+}
+
+fn text_of_value(book: Book, cell: Filled) -> view str {
+    match cell.value {
+        .Shared { index } => book.strings[index],
+        .Own { text } => text,
+    }
+}
+
+fn read_cells(book: Book, mut r: Reader, mut unshown: u64, mut w: Writer) -> Vec<Filled> fails { xml.Error } {
+    let cells: Vec<Filled> = []
+    let held: u64 = 0
+    let row: u64 = 0
+    while r.child()? is .Some(line) {
+        if !r.is(line, "row") { r.skip()?; continue }
+        row = small_row(r.attr(line, "r"), row + 1)
+        let column: u64 = 0
+        while r.child()? is .Some(e) {
+            if !r.is(e, "c") { r.skip()?; continue }
+            let next = Place { row, column: column + 1 }
+            let place = place_of(r.attr(e, "r") ?? "", next)
+            column = place.column
+            let value = read_cell(book, mut r, e, mut unshown)?
+            if place.row > LAST_ROW || place.column > LAST_COLUMN { continue }
+            let cell = Filled { row: place.row, column: place.column, value: move value }
+            if text_of_value(book, cell).is_empty() { continue }
+            held += text_of_value(book, cell).len() + LEAST_CELL_BYTES
+            if held > w.room_left() || cells.len() >= MOST_CELLS {
+                w.overflow = true
+                return []
+            }
+            cells.push(move cell)
+        }
+    }
+    move cells
+}
+
+fn small_row(given: Option<str>, fallback: u64) -> u64 {
+    let .Some(text) = given else { return fallback }
+    std.num.min(std.num.parse_u64(text) ?? fallback, LAST_ROW + 1)
+}
+
+fn position(cell: Filled) -> u64 { cell.row * (LAST_COLUMN + 1) + cell.column }
+
+fn in_order(cells: Vec<Filled>) -> bool {
+    for i in 1..cells.len() { if position(cells[i - 1]) >= position(cells[i]) { return false } }
+    true
+}
+
+fn sorted_order(cells: Vec<Filled>) -> Vec<u64> {
+    let keys: Vec<(u64, u64)> = []
+    for i in 0..cells.len() { keys.push((position(cells[i]), i)) }
+    keys.sort()
+    let order: Vec<u64> = []
+    for i in 0..keys.len() {
+        if i + 1 < keys.len() && keys[i + 1].0 == keys[i].0 { continue }
+        order.push(keys[i].1)
+    }
+    move order
+}
+
+fn write_grid(book: Book, cells: Vec<Filled>, order: Vec<u64>, mut w: Writer) {
+    let top = cells[order[0]].row
+    let height = cells[order[order.len() - 1]].row - top + 1
+    let left = cells[order[0]].column
+    let right = left
+    for cell in cells {
+        left = std.num.min(left, cell.column)
+        right = std.num.max(right, cell.column)
+    }
+    let width = right - left + 1
+    if width * height > cells.len() * CELLS_PER_VALUE + FREE_CELLS { write_addresses(book, cells, order, mut w); return }
+
+    w.table()
+    let at: u64 = 0
+    let row = top
+    while at < order.len() && !w.overflow {
+        w.row()
+        let column: u64 = 0
+        while at < order.len() && cells[order[at]].row == row {
+            let cell = cells[order[at]]
+            while column < cell.column - left { w.cell(""); column += 1 }
+            w.cell(text_of_value(book, cell))
+            column += 1
+            at += 1
+        }
+        while column < width { w.cell(""); column += 1 }
+        w.end_row()
+        row += 1
+    }
+    w.end_table()
+}
+
+fn column_name(column: u64) -> str {
+    let letters: Vec<u8> = []
+    let left = column
+    while left > 0 {
+        letters.push(('A' + ((left - 1) % 26).to_u8()))
+        left = (left - 1) / 26
+    }
+    let out = std.bytes.Bytes.new()
+    let i = letters.len()
+    while i > 0 {
+        i -= 1
+        out.push_byte(letters[i])
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+fn write_addresses(book: Book, cells: Vec<Filled>, order: Vec<u64>, mut w: Writer) {
+    w.table()
+    w.row()
+    w.cell("Cell")
+    w.cell("Value")
+    w.end_row()
+    for i in order {
+        if w.overflow { break }
+        let cell = cells[i]
+        w.row()
+        w.cell("${column_name(cell.column)}${cell.row}")
+        w.cell(text_of_value(book, cell))
+        w.end_row()
+    }
+    w.end_table()
+}
+
+fn warn(mut messages: Vec<Message>, move text: str) { messages.push(Message { failed: false, text }) }
+
+fn write_sheet(book: Book, name: str, raw: [u8], mut messages: Vec<Message>, mut w: Writer) fails { xml.Error } {
+    if raw.len() == 0 {
+        w.heading(2, [Span { text: name.clone(), href: "" }])
+        warn(mut messages, "Sheet \"$name\" has no content in the file")
+        return
+    }
+    let r = Reader.open(raw)
+    let .Some(root) = r.child()? else { return }
+    if !r.is(root, "worksheet") && !r.is(root, "macrosheet") { return }
+    let cells: Vec<Filled> = []
+    let unshown: u64 = 0
+    while r.child()? is .Some(section) {
+        if r.is(section, "sheetData") { cells = read_cells(book, mut r, mut unshown, mut w)? } else { r.skip()? }
+    }
+    if w.overflow { return }
+    if unshown > 0 { warn(mut messages, "Sheet \"$name\": $unshown cells hold a shared formula with no saved value and show nothing") }
+    w.heading(2, [Span { text: name.clone(), href: "" }])
+    if cells.len() == 0 { return }
+    let order: Vec<u64> = []
+    if in_order(cells) { for i in 0..cells.len() { order.push(i) } } else { order = sorted_order(cells) }
+    write_grid(book, cells, order, mut w)
+}
+
+fn read_workbook(raw: [u8], mut book: Book) -> Vec<Tab> fails { xml.Error } {
+    let tabs: Vec<Tab> = []
+    if raw.len() == 0 { return move tabs }
+    let r = Reader.open(raw)
+    let .Some(_) = r.child()? else { return move tabs }
+    while r.child()? is .Some(section) {
+        if r.is(section, "workbookPr") {
+            let flag = r.attr(section, "date1904") ?? "0"
+            book.from_1904 = flag == "1" || flag == "true"
+            r.skip()?
+        } else if r.is(section, "sheets") {
+            while r.child()? is .Some(e) {
+                tabs.push(Tab { name: cell_text(r.attr(e, "name") ?? ""), link: r.link(e, "id") ?? "" })
+                r.skip()?
+            }
+        } else {
+            r.skip()?
+        }
+    }
+    move tabs
+}
+
+pub fn write_sheets(mut package: Package, main: str, mut messages: Vec<Message>, mut w: Writer) fails { zip.Error, xml.Error, NotWord } {
+    let rel = related(mut package, main)?
+    let book = Book { strings: [], formats: [], styles: [], from_1904: false }
+    let tabs = read_workbook(package.take(main)?, mut book)?
+    book.strings = read_strings(package.take(target_of_kind(rel, main, "/sharedStrings"))?)?
+    read_styles_of(package.take(target_of_kind(rel, main, "/styles"))?, mut book)?
+    let seen: Set<str> = Set.new()
+    for tab in tabs {
+        if w.overflow { break }
+        let path = target_of(rel, main, tab.link)
+        if !path.is_empty() && !seen.insert(path.clone()) { continue }
+        write_sheet(book, tab.name, package.take(path)?, mut messages, mut w)?
+    }
+}
