@@ -1,4 +1,4 @@
-const path = require("path"), fs = require("fs"), { spawnSync } = require("child_process");
+const path = require("path"), fs = require("fs"), { tmpdir } = require("os"), { spawnSync } = require("child_process");
 const [, , mammothDir, listFile, mutationsText] = process.argv;
 const ours = require("../npm");
 const JSZip = require(require.resolve("jszip", { paths: [path.resolve(mammothDir)] }));
@@ -44,7 +44,7 @@ async function inWasm(buffer, convert = ours.convertToHtml) {
   try { const r = await convert({ buffer }); return { took: performance.now() - from, said: `ok, ${r.value.length} characters: ${line(r.value.slice(0, 60))}` }; } catch (e) { return { took: performance.now() - from, said: `refused: ${e.message}${e.cause ? ` (${e.cause})` : ""}`, trap: e.cause instanceof WebAssembly.RuntimeError }; }
 }
 function inNative(buffer, ...flags) {
-  const file = path.join(process.env.TMP_DIR, `hostile-${process.pid}.docx`);
+  const file = path.join(tmpdir(), `hostile-${process.pid}.docx`);
   fs.writeFileSync(file, buffer);
   const from = performance.now();
   const r = spawnSync(path.join(__dirname, "../out/blood-docx"), [...(flags.length ? flags : ["--html"]), file], { maxBuffer: 2 ** 30, timeout: 60000 });
@@ -105,7 +105,7 @@ async function damagePart(source, r) {
     const buffer = i % 2 ? await damagePart(source, r) : damageZip(source, r);
     if (!buffer) continue;
     const w = await inWasm(buffer, i % 3 ? ours.convertToHtml : ours.convertToMarkdown);
-    if (w.trap) { outcome.trap++; console.log(`TRAP mutation ${i}: ${w.said}`); fs.writeFileSync(path.join(process.env.TMP_DIR, `trap-${process.env.SEED ?? 1}-${i}.docx`), buffer); }
+    if (w.trap) { outcome.trap++; console.log(`TRAP mutation ${i}: ${w.said}`); fs.writeFileSync(path.join(tmpdir(), `trap-${process.env.SEED ?? 1}-${i}.docx`), buffer); }
     else if (w.took > 2000) outcome.slow++;
     else outcome[w.said.startsWith("ok") ? "ok" : "refused"]++;
   }
