@@ -82,7 +82,20 @@ The download is 196 KB gzipped. It needs Chrome 103, Firefox 113, Safari 16.4 or
 | Excel | A heading and a table for each sheet, hidden sheets too | Charts, pictures, text boxes and comments |
 | PowerPoint | Each slide in order, with titles, lists, tables, chart data and speaker notes | Comments, and the picture data |
 
+Numbers keep every stored digit, up to 15, in the cell's own style, so ₹135.4567 stays ₹135.4567 when Excel shows ₹135. The same rule holds for chart numbers on slides.
+
 The [Excel to Markdown](../excel-to-markdown/) page shows a sheet and its output.
+
+### Number limits
+
+- A fraction format prints a fraction only when the fraction is exact. Otherwise you get the stored number.
+- If a format would show nothing, such as `;;;`, you get the stored number.
+- A format that shows words or a dash, such as a dash for zero, comes out as those words.
+- A zero in a format with only `#` digits, such as `$#`, comes out as `$0`.
+- A fraction format with a percent sign or scaling commas gives the stored number. So does a format with more than 8 of those signs.
+- A shared formula cell with no saved value stays empty, and you get a warning.
+- Cells past column XFD or row 1,048,576 are left out.
+- Bubble sizes in bubble charts are left out.
 
 ## Change how styles are mapped
 
