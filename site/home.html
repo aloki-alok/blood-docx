@@ -5,7 +5,7 @@
 <p>blood-docx turns Word, Excel and PowerPoint files into Markdown and HTML, for people and agents. Drop one on this page. It never leaves your computer.</p>
 <div class="act">
 <label class="button" for="file">Choose a file</label>
-<input class="file" id="file" type="file" accept=".docx,.xlsx,.xlsm,.pptx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12,application/vnd.openxmlformats-officedocument.presentationml.presentation">
+<input class="file" id="file" type="file" accept=".docx,.docm,.dotx,.dotm,.xlsx,.xlsm,.xltx,.xltm,.pptx,.pptm,.potx,.ppsx,.ppsm,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12,application/vnd.openxmlformats-officedocument.presentationml.presentation">
 <button type="button" class="line swap" data-copy="uvx blood-docx report.docx" aria-label="Copy the command uvx blood-docx report.docx"><span><code>uvx blood-docx report.docx</code></span><span>Copied</span></button>
 </div>
 </div>
@@ -43,5 +43,5 @@
 <li><a href="mammoth-alternative/"><b>Moving from mammoth</b><span>The same HTML for Word files, about 13 times faster in Node.js.</span></a></li>
 <li><a href="word-equations-to-latex/"><b>Equations</b><span>Word equations come out as LaTeX inside the Markdown.</span></a></li>
 </ul>
-<p>It does not read PDF, .xls, .ppt, .xlsb or encrypted files. It skips comments, and charts inside Excel files.</p>
+<p>It does not read PDF, .doc, .xls, .ppt, .xlsb or encrypted files. It leaves out comments, page headers and footers, and the charts, pictures and text boxes in Excel files.</p>
 </section>

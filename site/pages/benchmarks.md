@@ -83,6 +83,6 @@ So Blood is not faster than Rust. Xberg is a different program, so its race says
 
 ## Where another tool wins
 
-- **File types.** blood-docx reads Word, Excel (.xlsx, .xlsm) and PowerPoint (.pptx). It does not read PDF, .xls, .ppt, .xlsb or encrypted files. markitdown and Xberg also read PDF and more.
+- **File types.** blood-docx reads Word, Excel (.xlsx, .xlsm) and PowerPoint (.pptx). It does not read PDF, .doc, .xls, .ppt, .xlsb or encrypted files. markitdown and Xberg also read PDF and more.
 - **Download size in the browser.** A bundled page downloads 215 KB gzipped, down from 449 KB in 0.1.0. mammoth is 100 KB.
 - **Python on Windows.** blood-docx runs WebAssembly there. I timed that engine on Linux: the middle result is about 11 times faster than mammoth, against 37 times for native code. The first call in a process can be slower than mammoth.

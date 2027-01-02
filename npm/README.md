@@ -18,7 +18,8 @@ In the browser, pass `{ arrayBuffer }` instead of `{ path }`. It needs Chrome 10
 - For Word files, the HTML is the same as mammoth's, about 13 times faster. If you use mammoth, change the `require` line: `convertToHtml`, `extractRawText`, `readEmbeddedStyleMap`, `images` and the options work the same way.
 - `transformDocument`, `prettyPrint` and `embedStyleMap` are not supported.
 - Numbers keep every stored digit, up to 15, in the cell's own style, so ₹135.4567 stays ₹135.4567 when Excel shows ₹135.
-- It does not read PDF, .xls, .ppt, .xlsb or encrypted files. It skips comments, and charts inside Excel files.
+- It also reads the macro and template versions, such as .docm, .xltx and .ppsx, and never runs the macros.
+- It does not read PDF, .doc, .xls, .ppt, .xlsb or encrypted files. It leaves out comments, page headers and footers, and the charts, pictures and text boxes in Excel files.
 - It's 215 KB gzipped, against 100 KB for mammoth.
 - The HTML is not sanitized. If strangers upload the files, run it through DOMPurify or similar.
 

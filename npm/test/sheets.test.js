@@ -2,8 +2,8 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { convertToMarkdown, convertToHtml, extractRawText } = require("..");
-const { zip } = require("./docx.js");
-const { xlsx, row, inline, number, relations } = require("./office.js");
+const { zip, NAMESPACES } = require("./docx.js");
+const { xlsx, P, shape, paragraph, row, inline, number, relations } = require("./office.js");
 
 const markdown = async (buffer) => (await convertToMarkdown({ buffer })).value;
 const one = (rows, options) => xlsx([{ name: "S", rows }], options);
@@ -143,6 +143,43 @@ test("the type comes from the content, not from the main part's name", async () 
   });
   assert.equal(await markdown(file), "## S\n| x |\n| --- |");
 });
+
+const MAIN_TYPES = {
+  docm: "vnd.ms-word.document.macroEnabled",
+  dotx: "vnd.openxmlformats-officedocument.wordprocessingml.template",
+  dotm: "vnd.ms-word.template.macroEnabledTemplate",
+  xlsm: "vnd.ms-excel.sheet.macroEnabled",
+  xltx: "vnd.openxmlformats-officedocument.spreadsheetml.template",
+  xltm: "vnd.ms-excel.template.macroEnabled",
+  pptm: "vnd.ms-powerpoint.presentation.macroEnabled",
+  potx: "vnd.openxmlformats-officedocument.presentationml.template",
+  ppsx: "vnd.openxmlformats-officedocument.presentationml.slideshow",
+  ppsm: "vnd.ms-powerpoint.slideshow.macroEnabled",
+};
+const BODIES = {
+  Word: [`<w:document ${NAMESPACES}><w:body><w:p><w:r><w:t>hello</w:t></w:r></w:p></w:body></w:document>`, "hello"],
+  Excel: ['<workbook xmlns:r="urn:r"><sheets><sheet name="S" r:id="one"/></sheets></workbook>', "## S\n| hello |\n| --- |"],
+  PowerPoint: [`<p:presentation ${P}><p:sldIdLst><p:sldId id="256" r:id="one"/></p:sldIdLst></p:presentation>`, "<!-- Slide number: 1 -->\n# hello"],
+};
+const INSIDE = {
+  Word: {},
+  Excel: { "odd/_rels/main.dat.rels": relations([["one", "worksheet", "first.dat"]]), "odd/first.dat": `<worksheet><sheetData>${row(inline("hello"))}</sheetData></worksheet>` },
+  PowerPoint: { "odd/_rels/main.dat.rels": relations([["one", "slide", "first.dat"]]), "odd/first.dat": `<p:sld ${P}><p:cSld><p:spTree>${shape(paragraph("hello"), "title")}</p:spTree></p:cSld></p:sld>` },
+};
+
+for (const [extension, type] of Object.entries(MAIN_TYPES)) {
+  const app = extension.startsWith("d") ? "Word" : extension.startsWith("x") ? "Excel" : "PowerPoint";
+  test(`a .${extension} file is read as ${app}, wherever its main part is`, async () => {
+    const [main, expected] = BODIES[app];
+    const file = zip({
+      "[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/odd/main.dat" ContentType="application/${type}.main+xml"/></Types>`,
+      "_rels/.rels": relations([["a", "officeDocument", "odd/main.dat"]]),
+      "odd/main.dat": main,
+      ...INSIDE[app],
+    });
+    assert.equal(await markdown(file), expected);
+  });
+}
 
 test("a zip that is none of the three says which files are read", async () => {
   await assert.rejects(convertToMarkdown({ buffer: zip({ "notes.txt": "hello" }) }), /\.docx, \.xlsx or \.pptx/);

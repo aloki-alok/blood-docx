@@ -4,7 +4,7 @@ description: How to install blood-docx and convert Word, Excel and PowerPoint fi
 ---
 # Convert a Word, Excel or PowerPoint file
 
-blood-docx reads .docx, .xlsx, .xlsm and .pptx files and gives you Markdown, HTML or plain text. It does not read PDF, .xls, .ppt, .xlsb or encrypted files. To try it on a file, run one of these:
+blood-docx reads .docx, .xlsx and .pptx files and gives you Markdown, HTML or plain text. It reads the macro and template versions too: .docm, .dotx, .dotm, .xlsm, .xltx, .xltm, .pptm, .potx, .ppsx and .ppsm. It never runs the macros. It does not read PDF, .doc, .xls, .ppt, .xlsb or encrypted files. To try it on a file, run one of these:
 
 ```sh
 uvx blood-docx report.docx
@@ -78,8 +78,8 @@ The download is 215 KB gzipped. It needs Chrome 103, Firefox 113, Safari 16.4 or
 
 | File | What you get | What is left out |
 |---|---|---|
-| Word | Headings, lists, tables, links, notes, pictures and equations | Comments, unless a style map adds them to the HTML |
-| Excel | A heading and a table for each sheet, hidden sheets too | Charts, pictures, text boxes and comments |
+| Word | Headings, lists, tables, links, notes, pictures and equations | Headers, footers, and comments unless a style map adds them to the HTML |
+| Excel | A heading and a table for each sheet, hidden sheets too | Charts, pictures, text boxes, comments, headers and footers |
 | PowerPoint | Each slide in order, with titles, lists, tables, chart data and speaker notes | Comments, and the picture data |
 
 Numbers keep every stored digit, up to 15, in the cell's own style, so ₹135.4567 stays ₹135.4567 when Excel shows ₹135. The same rule holds for chart numbers on slides.

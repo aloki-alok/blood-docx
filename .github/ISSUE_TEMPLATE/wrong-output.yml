@@ -1,0 +1,35 @@
+name: Wrong output
+description: A file comes out wrong, or is refused when it should not be.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: This page is public, so please don't attach a private document. If the file crashes or hangs blood-docx, report it in private from the Security tab.
+  - type: textarea
+    id: file
+    attributes:
+      label: A small file that shows it
+      description: Drag the file here, or paste the code that makes it.
+    validations:
+      required: true
+  - type: textarea
+    id: got
+    attributes:
+      label: What came out
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version, and how you run it
+      placeholder: 0.2.0, Python 3.13 on Windows
+    validations:
+      required: true
