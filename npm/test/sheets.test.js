@@ -2,8 +2,8 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { convertToMarkdown, convertToHtml, extractRawText } = require("..");
-const { docx, zip } = require("./docx.js");
-const { xlsx, pptx, shape, paragraph, row, inline, number, relations } = require("./office.js");
+const { zip, NAMESPACES } = require("./docx.js");
+const { xlsx, P, shape, paragraph, row, inline, number, relations } = require("./office.js");
 
 const markdown = async (buffer) => (await convertToMarkdown({ buffer })).value;
 const one = (rows, options) => xlsx([{ name: "S", rows }], options);
@@ -144,25 +144,39 @@ test("the type comes from the content, not from the main part's name", async () 
   assert.equal(await markdown(file), "## S\n| x |\n| --- |");
 });
 
-const MAIN_PARTS = {
-  docm: ["word/document.xml", "application/vnd.ms-word.document.macroEnabled.main+xml"],
-  dotx: ["word/document.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml"],
-  dotm: ["word/document.xml", "application/vnd.ms-word.template.macroEnabledTemplate.main+xml"],
-  xlsm: ["xl/workbook.xml", "application/vnd.ms-excel.sheet.macroEnabled.main+xml"],
-  xltx: ["xl/workbook.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml"],
-  xltm: ["xl/workbook.xml", "application/vnd.ms-excel.template.macroEnabled.main+xml"],
-  pptm: ["ppt/presentation.xml", "application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml"],
-  potx: ["ppt/presentation.xml", "application/vnd.openxmlformats-officedocument.presentationml.template.main+xml"],
-  ppsx: ["ppt/presentation.xml", "application/vnd.openxmlformats-officedocument.presentationml.slideshow.main+xml"],
-  ppsm: ["ppt/presentation.xml", "application/vnd.ms-powerpoint.slideshow.macroEnabled.main+xml"],
+const MAIN_TYPES = {
+  docm: "vnd.ms-word.document.macroEnabled",
+  dotx: "vnd.openxmlformats-officedocument.wordprocessingml.template",
+  dotm: "vnd.ms-word.template.macroEnabledTemplate",
+  xlsm: "vnd.ms-excel.sheet.macroEnabled",
+  xltx: "vnd.openxmlformats-officedocument.spreadsheetml.template",
+  xltm: "vnd.ms-excel.template.macroEnabled",
+  pptm: "vnd.ms-powerpoint.presentation.macroEnabled",
+  potx: "vnd.openxmlformats-officedocument.presentationml.template",
+  ppsx: "vnd.openxmlformats-officedocument.presentationml.slideshow",
+  ppsm: "vnd.ms-powerpoint.slideshow.macroEnabled",
+};
+const BODIES = {
+  Word: [`<w:document ${NAMESPACES}><w:body><w:p><w:r><w:t>hello</w:t></w:r></w:p></w:body></w:document>`, "hello"],
+  Excel: ['<workbook xmlns:r="urn:r"><sheets><sheet name="S" r:id="one"/></sheets></workbook>', "## S\n| hello |\n| --- |"],
+  PowerPoint: [`<p:presentation ${P}><p:sldIdLst><p:sldId id="256" r:id="one"/></p:sldIdLst></p:presentation>`, "<!-- Slide number: 1 -->\n# hello"],
+};
+const INSIDE = {
+  Word: {},
+  Excel: { "odd/_rels/main.dat.rels": relations([["one", "worksheet", "first.dat"]]), "odd/first.dat": `<worksheet><sheetData>${row(inline("hello"))}</sheetData></worksheet>` },
+  PowerPoint: { "odd/_rels/main.dat.rels": relations([["one", "slide", "first.dat"]]), "odd/first.dat": `<p:sld ${P}><p:cSld><p:spTree>${shape(paragraph("hello"), "title")}</p:spTree></p:cSld></p:sld>` },
 };
 
-for (const [extension, [path, type]] of Object.entries(MAIN_PARTS)) {
-  test(`a .${extension} file reads like the plain version`, async () => {
-    const parts = { "[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/${path}" ContentType="${type}"/></Types>` };
-    const [file, expected] = path.startsWith("word/") ? [docx("<w:p><w:r><w:t>hello</w:t></w:r></w:p>", parts), "hello"]
-      : path.startsWith("xl/") ? [xlsx([{ name: "S", rows: row(inline("hello")) }], { parts }), "## S\n| hello |\n| --- |"]
-      : [pptx([shape(paragraph("hello"), "title")], { parts }), "<!-- Slide number: 1 -->\n# hello"];
+for (const [extension, type] of Object.entries(MAIN_TYPES)) {
+  const app = extension.startsWith("d") ? "Word" : extension.startsWith("x") ? "Excel" : "PowerPoint";
+  test(`a .${extension} file is read as ${app}, wherever its main part is`, async () => {
+    const [main, expected] = BODIES[app];
+    const file = zip({
+      "[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/odd/main.dat" ContentType="application/${type}.main+xml"/></Types>`,
+      "_rels/.rels": relations([["a", "officeDocument", "odd/main.dat"]]),
+      "odd/main.dat": main,
+      ...INSIDE[app],
+    });
     assert.equal(await markdown(file), expected);
   });
 }

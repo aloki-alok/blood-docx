@@ -29,11 +29,11 @@ Programs for macOS and Linux are on the [releases page](https://github.com/aloki
 
 | File | Extensions | Left out of the result |
 |---|---|---|
-| Word | .docx, .docm, .dotx, .dotm | Comments, unless a style map adds them to the HTML |
-| Excel | .xlsx, .xlsm, .xltx, .xltm | Charts, pictures, text boxes and comments |
+| Word | .docx, .docm, .dotx, .dotm | Headers, footers, and comments unless a style map adds them to the HTML |
+| Excel | .xlsx, .xlsm, .xltx, .xltm | Charts, pictures, text boxes, comments, headers and footers |
 | PowerPoint | .pptx, .pptm, .potx, .ppsx, .ppsm | Comments, and the picture data |
 
-It reads the text of a file with macros and never runs them. It goes by what is inside the file, not by its name.
+It reads the text of a file with macros and never runs them. The packages and the command line go by what is inside the file, not by its name.
 
 ## Use it
 
@@ -90,7 +90,7 @@ Most of the 66 are equations, or spaces that markitdown drops. The [mammoth](htt
 ## Limits
 
 - It does not read PDF, .doc, .xls, .ppt, .xlsb or encrypted files. markitdown and Xberg also read PDF and more.
-- It gives no warning when it leaves out an Excel chart, picture or comment.
+- It gives no warning when it leaves out a header, or an Excel chart, picture or comment.
 - A bundled web page downloads 215 KB gzipped, against 100 KB for mammoth. It needs Chrome 103, Firefox 113, Safari 16.4 or newer.
 - A fraction format prints a fraction only when it is exact. A format that would show nothing gives the stored number. A zero in a format such as `$#` comes out as `$0`.
 - Cells past Excel's last column or row are left out, and so are bubble sizes in PowerPoint charts. The [docs](https://aloki-alok.github.io/blood-docx/docs/) list every number case.

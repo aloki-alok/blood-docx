@@ -29,7 +29,7 @@ Each name in the picture is a file in `src/`. So for a wrong date in a sheet, st
 
 ## Set it up
 
-You need [Blood](https://blood-lang.org) 0.0.30, Node.js 24 or newer, and [uv](https://docs.astral.sh/uv/). On Linux you also need `lld`.
+You need [Blood](https://blood-lang.org) 0.0.30, Node.js 24 or newer, and [uv](https://docs.astral.sh/uv/). On Linux you also need `lld`. The build scripts need a Unix shell, so on Windows try WSL. I haven't tested that.
 
 1. Fork the repository and clone your fork.
 2. Get the packages and build:
@@ -58,7 +58,12 @@ You need [Blood](https://blood-lang.org) 0.0.30, Node.js 24 or newer, and [uv](h
 3. Run all the tests again.
 4. Open a pull request. Say what a user sees before and after.
 
-For a change in `python/`, also build a wheel, install it and run `python -m pytest python/tests`. The command for the wheel is in the [README](README.md#run-the-checks-yourself).
+For a change in `python/`, also build the package and test it. This uses the WebAssembly engine, so the same commands work on macOS and Linux:
+
+```sh
+tools/wheel.sh wasm any wasm
+uv run --no-project --with "blood-docx[wasm] @ file://$(ls "$PWD"/out/wheels/*-none-any.whl)" --with pytest python -m pytest python/tests
+```
 
 ## What I check in a pull request
 
