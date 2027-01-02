@@ -28,6 +28,14 @@ Xberg's Markdown is a little different from blood-docx's, so that race is not fo
 
 On an Apple M5 laptop, with a 30 KB document full of tables, the blood-docx process uses 41 MB of memory and markitdown uses 405 MB.
 
+## The race in the launch video
+
+On an Apple M5 laptop, markitdown took 8.8 seconds to turn 350 Word files into Markdown, and blood-docx took 0.28 seconds. The video shows this run, so its numbers differ from the Linux ones above.
+
+- **Files:** the first 350 by name from the same test suites, out of the files that both tools read. I left out every file that took markitdown more than 5 seconds, which helps markitdown.
+- **Method:** three rounds, one tool at a time. blood-docx took 0.25 to 0.28 seconds and markitdown 8.7 to 8.8 seconds, and the video shows the round where blood-docx was slowest. Here the time includes the start of the process and writing every file. blood-docx ran in Node.js and markitdown in Python.
+- **Versions:** blood-docx 0.2.0 and markitdown 0.1.10.
+
 ## Excel and PowerPoint, in Python
 
 I timed these the same way on the same Linux computer, in five rounds, with the Excel and PowerPoint files from the test suites of LibreOffice, Apache POI and python-pptx. Only files that all three read count.
