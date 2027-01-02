@@ -1,0 +1,16 @@
+name: Idea
+description: Something blood-docx should read or do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: What should come out?
+      description: An example of the Markdown or HTML you want helps most.
+      render: text
