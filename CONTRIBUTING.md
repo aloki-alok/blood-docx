@@ -42,6 +42,7 @@ You need [Blood](https://blood-lang.org) 0.0.30, Node.js 24 or newer, and [uv](h
 3. Run the tests:
 
    ```sh
+   blood test
    node --test npm/test/*.test.js
    ```
 
