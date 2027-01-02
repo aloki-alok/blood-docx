@@ -1,0 +1,9 @@
+namespace blood_docx
+
+test "a file that is not a zip is refused with a reason" {
+    let raw = std.bytes.of_str("plain text, not a Word file")
+    match convert_or_explain(raw, Options { markdown: true }) {
+        .Ok(_) => { assert false },
+        .Err(reason) => { assert reason.contains("not a readable zip") },
+    }
+}

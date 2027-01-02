@@ -1,0 +1,21 @@
+namespace blood_docx
+
+fn cell(code: str, stored: str) -> str fails { std.Malformed } {
+    let .Some(value) = read_decimal(stored) else { fail std.Malformed { at: 0 } }
+    read_format(code).show(value, false)
+}
+
+test "a cell keeps every stored digit in the style of the cell" {
+    assert cell("₹#,##0", "135.4567")? == "₹135.4567"
+    assert cell("#,##0.00", "1234567.5")? == "1,234,567.50"
+}
+
+test "float noise past 15 digits is not shown" {
+    assert cell("General", "0.30000000000000004")? == "0.3"
+}
+
+test "sheet dates count days the way Excel does" {
+    assert cell("yyyy-mm-dd", "60")? == "1900-02-29"
+    assert cell("yyyy-mm-dd", "61")? == "1900-03-01"
+    assert cell("yyyy-mm-dd", "45658")? == "2025-01-01"
+}
