@@ -1,0 +1,8 @@
+namespace blood_docx
+
+test "a link between two parts of a file resolves from the folder of the first" {
+    assert resolve_target("ppt/slides", "../charts/chart1.xml") == "ppt/charts/chart1.xml"
+    assert resolve_target("xl", "worksheets/sheet1.xml") == "xl/worksheets/sheet1.xml"
+    assert resolve_target("xl/worksheets", "/xl/sharedStrings.xml") == "xl/sharedStrings.xml"
+    assert resolve_target("word", "../../../secret") == "secret"
+}

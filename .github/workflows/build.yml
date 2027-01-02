@@ -30,6 +30,7 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -qy lld
           pip install -q uv==0.11.8
           blood pkg fetch
+          blood test
           tools/build.sh
           tools/wheel.sh wasm any wasm
           mkdir packed && npm pack ./npm --pack-destination packed

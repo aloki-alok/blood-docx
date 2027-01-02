@@ -18,7 +18,7 @@ blood-docx turns Word, Excel and PowerPoint files into Markdown, HTML and plain 
 | Functions that other languages call | `src/wasm.blood` |
 
 1. Build with `tools/build.sh`. It needs the Blood version in `package.blood`, Node.js and uv. The linker, binaryen and zopfli have fixed versions in `tools/`.
-2. Test with `node --test npm/test/*.test.js`.
+2. Test with `blood test` and `node --test npm/test/*.test.js`.
 3. Build a Python wheel with `tools/wheel.sh`, install it, then run `python -m pytest python/tests`.
 
 - The HTML must match mammoth for JavaScript. The Markdown follows markitdown's layout, and never drops text to match it.
