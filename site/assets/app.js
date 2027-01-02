@@ -3,7 +3,11 @@ const at = (id) => document.getElementById(id);
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 const results = { markdown: at("result").textContent, html: null };
 const doneTimers = new WeakMap();
-const FILE_TYPES = { docx: "Word", xlsx: "Excel", xlsm: "Excel", pptx: "PowerPoint" };
+const FILE_TYPES = {
+  docx: "Word", docm: "Word", dotx: "Word", dotm: "Word",
+  xlsx: "Excel", xlsm: "Excel", xltx: "Excel", xltm: "Excel",
+  pptx: "PowerPoint", pptm: "PowerPoint", potx: "PowerPoint", ppsx: "PowerPoint", ppsm: "PowerPoint",
+};
 const SAVE_AS = { doc: ".docx", xls: ".xlsx", xlsb: ".xlsx", ppt: ".pptx" };
 const LOCKED_OR_OLD = [0xd0, 0xcf, 0x11, 0xe0];
 const extensionOf = (name) => /\.([^.]*)$/.exec(name)?.[1].toLowerCase() ?? "";
@@ -98,7 +102,7 @@ async function take(file) {
   if (!file) return;
   const extension = extensionOf(file.name);
   if (!FILE_TYPES[extension]) {
-    const advice = SAVE_AS[extension] ? `Save it as ${SAVE_AS[extension]} and try again.` : "Choose a .docx, .xlsx, .xlsm or .pptx file.";
+    const advice = SAVE_AS[extension] ? `Save it as ${SAVE_AS[extension]} and try again.` : "Choose a Word, Excel or PowerPoint file.";
     at("time").textContent = "";
     at("status").textContent = `${file.name} is not a file this page reads. ${advice}`;
     return;

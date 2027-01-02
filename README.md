@@ -25,6 +25,16 @@ npm install blood-docx
 
 Programs for macOS and Linux are on the [releases page](https://github.com/aloki-alok/blood-docx/releases).
 
+## Which files it reads
+
+| File | Extensions | Left out of the result |
+|---|---|---|
+| Word | .docx, .docm, .dotx, .dotm | Comments, unless a style map adds them to the HTML |
+| Excel | .xlsx, .xlsm, .xltx, .xltm | Charts, pictures, text boxes and comments |
+| PowerPoint | .pptx, .pptm, .potx, .ppsx, .ppsm | Comments, and the picture data |
+
+It reads the text of a file with macros and never runs them. It goes by what is inside the file, not by its name.
+
 ## Use it
 
 ```python
@@ -79,8 +89,8 @@ Most of the 66 are equations, or spaces that markitdown drops. The [mammoth](htt
 
 ## Limits
 
-- It does not read PDF, .xls, .ppt, .xlsb or encrypted files. markitdown and Xberg also read PDF and more.
-- It skips comments, and charts inside Excel files. For Word files, a style map can add comments to the HTML.
+- It does not read PDF, .doc, .xls, .ppt, .xlsb or encrypted files. markitdown and Xberg also read PDF and more.
+- It gives no warning when it leaves out an Excel chart, picture or comment.
 - A bundled web page downloads 215 KB gzipped, against 100 KB for mammoth. It needs Chrome 103, Firefox 113, Safari 16.4 or newer.
 - A fraction format prints a fraction only when it is exact. A format that would show nothing gives the stored number. A zero in a format such as `$#` comes out as `$0`.
 - Cells past Excel's last column or row are left out, and so are bubble sizes in PowerPoint charts. The [docs](https://aloki-alok.github.io/blood-docx/docs/) list every number case.
@@ -106,9 +116,14 @@ tools/wheel.sh macos-arm64 macosx_15_0_arm64 dylib
 | Markdown speed on many files | `python bench/speed-all-files.py <list of files>` |
 | Markdown speed and memory on one file | `python bench/speed-one-file.py <.docx files>` |
 | Random documents | `node tests/fuzz.cjs <mammoth folder> 1 3000` |
-| Broken and hostile files | `node tests/hostile.cjs <mammoth folder> <list of files> 5` |
+| Broken and hostile Word files | `node tests/hostile.cjs <mammoth folder> <list of files> 5` |
+| Broken and hostile Excel and PowerPoint files | `node tests/hostile-office.cjs <mammoth folder> <list of files> 5` |
 
 A list is a text file with one .docx path per line. You need Blood 0.0.30, Node.js and uv. `tools/build.sh` fetches the linker and the other build tools at fixed versions.
+
+## Help out
+
+Want to read Excel charts, or warn people about what was left out? Pick an [open issue](https://github.com/aloki-alok/blood-docx/issues). [CONTRIBUTING.md](CONTRIBUTING.md) shows how to build it and where each part lives. A file that comes out wrong is just as useful: [send it in](https://github.com/aloki-alok/blood-docx/issues/new/choose).
 
 ## Thanks
 

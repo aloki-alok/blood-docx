@@ -4,7 +4,7 @@ description: How to install blood-docx and convert Word, Excel and PowerPoint fi
 ---
 # Convert a Word, Excel or PowerPoint file
 
-blood-docx reads .docx, .xlsx, .xlsm and .pptx files and gives you Markdown, HTML or plain text. It does not read PDF, .xls, .ppt, .xlsb or encrypted files. To try it on a file, run one of these:
+blood-docx reads .docx, .xlsx and .pptx files and gives you Markdown, HTML or plain text. It reads the macro and template versions too: .docm, .dotx, .dotm, .xlsm, .xltx, .xltm, .pptm, .potx, .ppsx and .ppsm. It never runs the macros. It does not read PDF, .doc, .xls, .ppt, .xlsb or encrypted files. To try it on a file, run one of these:
 
 ```sh
 uvx blood-docx report.docx

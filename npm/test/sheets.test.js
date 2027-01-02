@@ -2,8 +2,8 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { convertToMarkdown, convertToHtml, extractRawText } = require("..");
-const { zip } = require("./docx.js");
-const { xlsx, row, inline, number, relations } = require("./office.js");
+const { docx, zip } = require("./docx.js");
+const { xlsx, pptx, shape, paragraph, row, inline, number, relations } = require("./office.js");
 
 const markdown = async (buffer) => (await convertToMarkdown({ buffer })).value;
 const one = (rows, options) => xlsx([{ name: "S", rows }], options);
@@ -143,6 +143,29 @@ test("the type comes from the content, not from the main part's name", async () 
   });
   assert.equal(await markdown(file), "## S\n| x |\n| --- |");
 });
+
+const MAIN_PARTS = {
+  docm: ["word/document.xml", "application/vnd.ms-word.document.macroEnabled.main+xml"],
+  dotx: ["word/document.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml"],
+  dotm: ["word/document.xml", "application/vnd.ms-word.template.macroEnabledTemplate.main+xml"],
+  xlsm: ["xl/workbook.xml", "application/vnd.ms-excel.sheet.macroEnabled.main+xml"],
+  xltx: ["xl/workbook.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml"],
+  xltm: ["xl/workbook.xml", "application/vnd.ms-excel.template.macroEnabled.main+xml"],
+  pptm: ["ppt/presentation.xml", "application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml"],
+  potx: ["ppt/presentation.xml", "application/vnd.openxmlformats-officedocument.presentationml.template.main+xml"],
+  ppsx: ["ppt/presentation.xml", "application/vnd.openxmlformats-officedocument.presentationml.slideshow.main+xml"],
+  ppsm: ["ppt/presentation.xml", "application/vnd.ms-powerpoint.slideshow.macroEnabled.main+xml"],
+};
+
+for (const [extension, [path, type]] of Object.entries(MAIN_PARTS)) {
+  test(`a .${extension} file reads like the plain version`, async () => {
+    const parts = { "[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/${path}" ContentType="${type}"/></Types>` };
+    const [file, expected] = path.startsWith("word/") ? [docx("<w:p><w:r><w:t>hello</w:t></w:r></w:p>", parts), "hello"]
+      : path.startsWith("xl/") ? [xlsx([{ name: "S", rows: row(inline("hello")) }], { parts }), "## S\n| hello |\n| --- |"]
+      : [pptx([shape(paragraph("hello"), "title")], { parts }), "<!-- Slide number: 1 -->\n# hello"];
+    assert.equal(await markdown(file), expected);
+  });
+}
 
 test("a zip that is none of the three says which files are read", async () => {
   await assert.rejects(convertToMarkdown({ buffer: zip({ "notes.txt": "hello" }) }), /\.docx, \.xlsx or \.pptx/);
